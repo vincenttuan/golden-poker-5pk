@@ -2,6 +2,10 @@
 
 以台灣早期電子撲克為靈感的單人試玩版：深藍 CRT 畫面、保牌實體鍵、原創方波／三角波電子音效。不是特定原廠 ROM 的重製。
 
+- 遊戲：https://vincenttuan.github.io/golden-poker-5pk/
+- 原始碼：https://github.com/vincenttuan/golden-poker-5pk
+- 與小瑪莉相同，以 GitHub Pages 提供遊戲網頁；直接 Google 登入，Firebase 儲存個人進度。
+
 ## 本版規則
 
 - Google 登入，每個 UID 首次初始化 1,000 分；再次登入不補發。
@@ -18,7 +22,7 @@
 - Web App：`1:644110469594:web:70ded976f64772e080d8e3`
 - 預設資料路徑：`players/{uid}`，每人只能讀寫自己資料。
 - `npm test`：規則與存檔服務測試。
-- `npm run serve`：`http://127.0.0.1:5175/`，真實 Google 登入及 Firebase。
+- `npm run serve`：`http://localhost:5175/`，真實 Google 登入及 Firebase。請使用已授權的 localhost 網域。
 - `http://127.0.0.1:5175/__preview`：隔離的本機 UI 測試模式，不登入、不連 DB；重整重設。這個路徑由本機 server 注入，線上版本不存在。
 
 第一次按鍵後啟用聲音；右上角切換音效、CRT、全螢幕，玩法內可調音量及試聽。手機內嵌瀏覽器可能限制 Google 登入，請在 Chrome／Safari 開啟。
@@ -41,4 +45,17 @@ Firebase SDK 參考：
 - https://firebase.google.com/docs/auth/web/google-signin
 - https://firebase.google.com/docs/database/web/read-and-write
 
-部署使用 Sites 技能的私有發布流程，專案 identity 位於 `.openai/hosting.json`。
+## GitHub Pages 部署
+
+主要部署來源為 GitHub `vincenttuan/golden-poker-5pk` 的 `main` 分支。
+`.github/workflows/pages.yml` 在每次推送後執行 `npm test`，測試通過才發布 `dist/`。
+只上傳遊戲靜態檔案；開發腳本、Firebase 規則與文件不會成為 Pages 網站內容。
+
+Firebase Google 登入已授權 `vincenttuan.github.io`。OAuth 回呼維持 Firebase 自有網域。
+修改規則或 Auth 設定後需另外執行：
+
+```powershell
+npx -y firebase-tools@latest deploy --only auth,database --project golden-5pk-vincenttuan --non-interactive
+```
+
+早期 Sites 私有預覽不再作為主要入口，往後請使用上方 GitHub Pages 網址。

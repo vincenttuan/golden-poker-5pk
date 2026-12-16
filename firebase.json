@@ -12,6 +12,7 @@
         "authorizedRedirectUris": [
           "https://golden-5pk-vincenttuan.firebaseapp.com/__/auth/handler",
           "https://golden-poker-5pk-arcade-1216.vincentjava.chatgpt.site",
+          "https://vincenttuan.github.io",
           "http://localhost"
         ]
       }
