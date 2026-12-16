@@ -1,0 +1,20 @@
+{
+  "database": {
+    "rules": "database.rules.json"
+  },
+  "auth": {
+    "providers": {
+      "anonymous": false,
+      "emailPassword": false,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Golden Poker 5PK",
+        "supportEmail": "vincenttuan@gmail.com",
+        "authorizedRedirectUris": [
+          "https://golden-5pk-vincenttuan.firebaseapp.com/__/auth/handler",
+          "https://golden-poker-5pk-arcade-1216.vincentjava.chatgpt.site",
+          "http://localhost"
+        ]
+      }
+    }
+  }
+}

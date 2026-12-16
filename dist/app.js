@@ -1,0 +1,131 @@
+import {PAYTABLE,freshState,toggleHold,taiwanDate} from './engine.js';
+import {ArcadeSound} from './sound.js';
+import {cardMarkup} from './cards.js';
+
+const $=id=>document.getElementById(id);const number=n=>n.toLocaleString('en-US');
+const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let preferences={};try{preferences=JSON.parse(localStorage.getItem('5pk-preferences')||'{}');}catch{}
+sound.enabled=preferences.sound!==false;sound.volume=typeof preferences.volume==='number'?Math.max(0,Math.min(1,preferences.volume)):.32;
+if(preferences.crt===false)$('screen').classList.remove('crt');
+const account=document.createElement('div');account.className='account-bar';account.innerHTML='<span class="account-name" id="accountName">正在連接遊戲…</span><div class="account-buttons"><button id="dailyButton" disabled>每日領取 ＋200</button><button id="loginButton" disabled>Google 登入</button><button id="logoutButton" hidden>登出</button></div>';
+document.querySelector('.marquee').after(account);
+$('coinButton').remove();document.querySelector('.cabinet-footer>span:first-child').innerHTML='<i></i> 每局 10 分・虛擬積分';
+document.querySelector('.screen-top>span:last-child').innerHTML='每局 <b>10 分</b>';
+$('betButton').disabled=true;$('betButton').querySelector('strong').textContent='10 分';$('betButton').querySelector('small').textContent='FIXED BET';$('betButton').querySelector('kbd').remove();
+document.querySelector('.dialog-body ol').innerHTML='<li><b>Google 登入：</b>每個帳號首次獲得 1,000 遊戲分。</li><li><b>開始發牌：</b>每局固定扣除 10 分，發出五張明牌。</li><li><b>選擇保牌：</b>點牌面或「保一～保五」，保留 0～5 張。</li><li><b>換牌、收分：</b>未保留的牌換掉一次，依最高牌型計分，再按收分。</li>';
+document.querySelectorAll('.dialog-body p')[2].textContent='每日可領 200 分，依台灣時間 00:00 換日，每帳號每天一次。進度儲存在 Firebase，重新登入會接續原牌局。此為復古風格重現，使用原創合成音效與範例倍率。';
+document.querySelector('.shortcut').textContent='鍵盤：1–5 保牌 · Space 開始／換牌 · C 收分 · D 比倍 · ← 小 · → 大 · M 音效';
+
+function savePreferences(){try{localStorage.setItem('5pk-preferences',JSON.stringify({sound:sound.enabled,volume:sound.volume,crt:$('screen').classList.contains('crt')}));}catch{}}
+function renderSound(){ $('soundButton').setAttribute('aria-pressed',String(sound.enabled));$('soundButton').querySelector('span').textContent=`音效 ${sound.enabled?'開':'關'}`;$('volume').value=Math.round(sound.volume*100);$('volumeValue').value=`${Math.round(sound.volume*100)}%`;$('crtButton').setAttribute('aria-pressed',String($('screen').classList.contains('crt')));}
+function message(){
+  if(notification)return notification;
+  if(!user)return ['Google 登入・開始遊戲','首次 1,000 分・每日可領 200 分'];
+  if(!service)return ['正在讀取你的牌局','請稍候'];
+  if(!connected)return ['連線中斷・請稍候','恢復連線後可繼續原牌局'];
+  if(busy)return ['請稍候…','正在開牌與儲存進度'];
+  if(state.phase==='holding')return ['請選擇要保留的牌','點牌面或保牌鈕，再按「換牌」'];
+  if(state.phase==='guess')return ['猜大或小・得分再加倍','也可以按「收分」領取目前得分'];
+  if(state.phase==='win')return [state.doubleOutcome===true?'猜中了！得分加倍':`${state.result?.name||'中獎'}！恭喜得分`,state.doubles>=5?'已完成五次比倍，請按收分':'按收分領取，或按比倍挑戰'];
+  if(state.credits<10)return ['積分不足・今天打卡了嗎？','每日可領取 200 分，台灣時間 00:00 更新'];
+  if(state.doubleOutcome===false)return ['本次未猜中・再接再厲','按開始進行下一局'];
+  if(state.result?.multiplier===0)return ['再接再厲・下一把好牌','按開始，每局 10 分'];
+  return ['歡迎光臨・請按開始發牌','每局 10 分・J 以上一對起獎'];
+}
+function render(){
+  const live=Boolean(user&&service&&connected&&!busy);const hold=live&&state.phase==='holding';
+  $('credits').textContent=user?number(state.credits):'—';$('bet').textContent='10';$('win').textContent=busy?'…':number(state.win);
+  for(const [key,rows]of [['payoutLeft',PAYTABLE.slice(0,5)],['payoutRight',PAYTABLE.slice(5)]]){$(key).innerHTML=rows.map(p=>`<div class="payout-row ${!busy&&state.result?.id===p.id?'active':''}"><span>${p.name}</span><strong>${number(p.multiplier)}<small>×</small></strong></div>`).join('');}
+  const [title,subtitle]=message();$('message').textContent=title;$('submessage').textContent=subtitle;
+  const display=state.hand.length?state.hand:[8,9,10,11,12];
+  $('cards').innerHTML=display.map((card,i)=>`<div class="card-slot">${cardMarkup(card,{back:masked.has(i),held:state.phase==='holding'&&state.held[i],enabled:hold,index:i})}<div class="hold-indicator">${state.phase==='holding'&&state.held[i]?'HOLD':`－ ${i+1} －`}</div></div>`).join('');
+  $('holdControls').innerHTML=[1,2,3,4,5].map((n,i)=>`<button class="arcade-button hold-button ${state.phase==='holding'&&state.held[i]?'is-held':''}" data-hold="${i}" ${hold?'':'disabled'} aria-pressed="${state.phase==='holding'&&state.held[i]}"><small>HOLD ${n}</small><strong>保${['一','二','三','四','五'][i]}</strong></button>`).join('');
+  const doubling=state.phase==='guess'||state.doubleCard!==null;
+  $('cards').hidden=doubling;$('doublePanel').hidden=!doubling;
+  $('doubleCard').innerHTML=cardMarkup(state.doubleCard??0,{back:state.doubleCard===null||busy});$('doubleStake').textContent=busy?'…':number(state.win);
+  $('startButton').disabled=!live||!['ready','holding'].includes(state.phase)||(state.phase==='ready'&&state.credits<10);
+  $('startButton').querySelector('strong').textContent=state.phase==='holding'?'換 牌':'開 始';
+  $('collectButton').disabled=!live||!['win','guess'].includes(state.phase);
+  $('doubleButton').disabled=!live||state.phase!=='win'||state.doubles>=5;
+  $('smallButton').disabled=$('bigButton').disabled=!live||state.phase!=='guess';
+  const claimed=state.lastDaily===taiwanDate();$('dailyButton').disabled=!live||state.phase!=='ready'||claimed;$('dailyButton').textContent=claimed?'今日已領 ＋200':'每日領取 ＋200';
+  $('logoutButton').hidden=!user;$('logoutButton').disabled=busy;$('loginButton').hidden=Boolean(user);
+  $('roundInfo').textContent=`局數 ${String(state.rounds).padStart(4,'0')}`;
+  $('bottomHint').textContent=innerWidth<600?'點擊牌面保留・換牌一次':'按 1–5 保牌・空白鍵開始';
+  if(user)$('accountName').textContent=user.displayName||'玩家';
+  $('saveStatus').textContent=user?(busy?'正在儲存…':connected?'Firebase 已連線・進度自動儲存':'連線中斷'):'登入後同步遊戲進度';
+}
+function notify(title,subtitle=''){notification=[title,subtitle];render();}
+function errorMessage(error){const code=error?.code||'';if(code.includes('popup-closed'))return '登入視窗已關閉，請再按 Google 登入。';if(code.includes('popup-blocked'))return '請允許瀏覽器開啟登入視窗。';if(code.includes('unauthorized-domain'))return '登入網域尚未授權，請聯絡開發者。';if(code.includes('network'))return '網路連線異常，請稍後重試。';if(code.includes('permission'))return '無法存取遊戲資料，請重新登入。';return error?.message||'操作未完成，請稍後重試。';}
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,reduced?0:ms));
+async function execute(action,payload={}){
+  if(busy||!service||!connected)return;
+  const old=state;const token=++animationId;busy=true;notification=null;render();
+  void sound.unlock();sound.play('button');
+  try{
+    const next=await service.execute(action,payload,state.revision);if(token!==animationId)return;
+    state=next;
+    if(action==='deal'||action==='draw'){
+      const indexes=action==='deal'?[0,1,2,3,4]:payload.held.map((h,i)=>!h?i:-1).filter(i=>i>=0);masked=new Set(indexes);render();
+      for(const i of indexes){await wait(145);if(token!==animationId)return;masked.delete(i);sound.play('card');render();}
+      await wait(100);
+    }else if(action==='guess'){render();sound.play('double');await wait(500);}
+    if(token!==animationId)return;
+    busy=false;masked.clear();
+    if(action==='draw'||action==='guess'){
+      sound.play(state.win>0?(state.win>=250?'jackpot':'win'):'lose');
+      if(state.win){$('screen').classList.remove('flash-win');void $('screen').offsetWidth;$('screen').classList.add('flash-win');}
+    }
+    if(action==='collect'){sound.play('collect');notification=[`已收分 ＋${number(old.win)}`,'積分已儲存，按開始再玩一局'];}
+    if(action==='daily'){sound.play('coin');notification=['每日獎勵 ＋200 分','明天台灣時間 00:00 後可再次領取'];}
+    if(action==='double')sound.play('double');
+    render();
+  }catch(error){if(token!==animationId)return;busy=false;masked.clear();notify('操作未完成',errorMessage(error));}
+  finally{if(token===animationId&&pendingState){if(pendingState.revision>state.revision)state=pendingState;pendingState=null;render();}}
+}
+function hold(i){if(busy||!user||!service||!connected||state.phase!=='holding')return;state=toggleHold(state,i);notification=null;void sound.unlock();sound.play(state.held[i]?'hold':'release');render();}
+function start(){if($('startButton').disabled)return;execute(state.phase==='holding'?'draw':'deal',state.phase==='holding'?{held:[...state.held]}:{});}
+$('cards').addEventListener('click',e=>{const b=e.target.closest('[data-card]');if(b)hold(Number(b.dataset.card));});
+$('holdControls').addEventListener('click',e=>{const b=e.target.closest('[data-hold]');if(b)hold(Number(b.dataset.hold));});
+$('startButton').onclick=start;$('collectButton').onclick=()=>execute('collect');$('doubleButton').onclick=()=>execute('double');$('smallButton').onclick=()=>execute('guess',{choice:'small'});$('bigButton').onclick=()=>execute('guess',{choice:'big'});$('dailyButton').onclick=()=>execute('daily');
+$('soundButton').onclick=async()=>{sound.enabled=!sound.enabled;await sound.unlock();sound.play('button');savePreferences();renderSound();};
+$('crtButton').onclick=()=>{$('screen').classList.toggle('crt');savePreferences();renderSound();};
+$('helpButton').onclick=()=>{$('helpDialog').showModal();};$('closeHelp').onclick=()=>{$('helpDialog').close();};$('helpDialog').addEventListener('click',e=>{if(e.target===$('helpDialog')){const b=$('helpDialog').getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)$('helpDialog').close();}});
+$('volume').oninput=e=>{sound.volume=Number(e.target.value)/100;savePreferences();renderSound();};$('testSound').onclick=async()=>{sound.enabled=true;await sound.unlock();sound.play('win');savePreferences();renderSound();};
+$('fullscreenButton').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else notify('此瀏覽器未提供全螢幕','可使用瀏覽器選單隱藏工具列');}catch{notify('無法進入全螢幕','可繼續在目前視窗遊玩');}};
+document.addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||$('helpDialog').open||['INPUT','TEXTAREA','SELECT','BUTTON'].includes(document.activeElement?.tagName))return;const key=e.key.toLowerCase();if(/^[1-5]$/.test(key)){e.preventDefault();hold(Number(key)-1);}else if(key===' '){e.preventDefault();start();}else if(key==='c')$('collectButton').click();else if(key==='d')$('doubleButton').click();else if(key==='arrowleft'){e.preventDefault();$('smallButton').click();}else if(key==='arrowright'){e.preventDefault();$('bigButton').click();}else if(key==='m')$('soundButton').click();});
+document.addEventListener('pointerdown',()=>{void sound.unlock();},{once:true});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)render();});window.addEventListener('resize',()=>{render();});setInterval(()=>{if(!busy)render();},30000);
+renderSound();render();
+
+async function boot(){
+  if(document.documentElement.dataset.localPreview==='true'){
+    const {LocalPreviewService}=await import('./game-service.js');service=new LocalPreviewService();state=await service.load();user={displayName:'本機預覽・不連接帳號'};connected=true;$('logoutButton').hidden=true;render();return;
+  }
+  const {initializeApp}=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js');
+  const authAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js');
+  const databaseAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js');
+  const {firebaseConfig}=await import('./firebase-config.js');const {FirebaseGameService}=await import('./game-service.js');
+  const app=initializeApp(firebaseConfig),auth=authAPI.getAuth(app),db=databaseAPI.getDatabase(app);auth.languageCode='zh-TW';
+  databaseAPI.onValue(databaseAPI.ref(db,'.info/connected'),snapshot=>{connected=snapshot.val()===true;render();});
+  $('loginButton').disabled=false;$('accountName').textContent='登入，接續你的遊戲';
+  $('loginButton').onclick=()=>{
+    if(/Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent)){notify('請用 Chrome 或 Safari 登入','在右上角選單選擇「以外部瀏覽器開啟」');return;}
+    const provider=new authAPI.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
+    // Popup must originate directly in this click event, before any awaited work.
+    const promise=authAPI.signInWithPopup(auth,provider);$('loginButton').disabled=true;notification=null;
+    promise.catch(error=>notify('登入未完成',errorMessage(error))).finally(()=>{$('loginButton').disabled=false;});
+  };
+  $('logoutButton').onclick=async()=>{if(busy)return;await authAPI.signOut(auth);};
+  authAPI.onAuthStateChanged(auth,async nextUser=>{
+    const token=++animationId;unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();busy=false;masked.clear();pendingState=null;notification=null;render();
+    if(!user){$('accountName').textContent='登入，接續你的遊戲';return;}
+    const currentService=new FirebaseGameService(databaseAPI,db,user.uid);
+    try{
+      const saved=await currentService.load();if(token!==animationId)return;state=saved;service=currentService;render();
+      unsubscribe=service.subscribe(newState=>{if(busy){pendingState=newState;return;}if(newState.revision>state.revision){state=newState;notification=null;render();}},error=>notify('讀取存檔失敗',errorMessage(error)));
+    }catch(error){if(token===animationId)notify('無法載入遊戲',errorMessage(error));}
+  });
+}
+boot().catch(error=>{$('accountName').textContent='連線未完成';notify('遊戲連線失敗',`${errorMessage(error)} 請重新整理。`);});
