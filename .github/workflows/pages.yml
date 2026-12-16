@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     environment:
@@ -32,6 +33,10 @@ jobs:
         uses: actions/upload-pages-artifact@v4
         with:
           path: dist
+      - name: Wait for Pages artifact metadata
+        run: node scripts/wait-pages-artifact.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Deploy game
         id: deployment
         uses: actions/deploy-pages@v4
