@@ -104,6 +104,11 @@ test('pure editor runtime smoke makes zero external, Properties and Cache calls'
  assert.equal(result.verified,true);assert.equal(r.calls.length,0);assert.equal(r.records.size,0);
  for(const metric of ['propertyReads','propertyWrites','cacheReads','cacheWrites','cacheRemoves'])assert.equal(r.metrics[metric],0);
 });
+test('health marker identifies quota backend without testing transaction availability or consuming services',()=>{
+ const r=runtime({cache:true}),result=vm.runInContext('doGet()',r.c);
+ assert.equal(result.service,'golden-5pk-secure-game');assert.equal(result.version,2);assert.equal(result.quotaVersion,1);
+ assert.equal(r.calls.length,0);assert.equal(r.metrics.propertyReads,0);assert.equal(r.metrics.cacheReads,0);
+});
 test('isolated editor CAS smoke uses exactly five fetches and deletes only its synthetic fixture',()=>{
  const r=runtime({cache:true,firebase:true});r.records.set('/accounts/untouched.json',{revision:8,value:{credits:1234}});
  const before=JSON.stringify(r.records.get('/accounts/untouched.json'));

@@ -463,7 +463,7 @@ function doPost(event){
     return jsonResponse({ok:true,state,...(requestQuotaUntil>Date.now()?{quota:safeGameError(quotaFailure(requestQuotaUntil))}:{})});
   }catch(error){return jsonResponse({ok:false,error:safeGameError(error)});}
 }
-function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2});}
+function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2,quotaVersion:1});}
 function monitorStores(){
   return {players:projectionStore('/monitorPlayers'),audit:projectionStore('/auditEvents')};
 }

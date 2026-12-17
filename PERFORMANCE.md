@@ -95,7 +95,7 @@ cost and multiplayer behavior remain unmeasured for this draft.
 
 ## Quota reduction candidate, 2026-12-18 (not deployed)
 
-147 local tests pass (`node --test tests/*.test.mjs`). The quota tests model RTDB
+148 local tests pass (`node --test tests/*.test.mjs`). The quota tests model RTDB
 null/empty-node removal and object-key sorting; projection equality compares
 structure, not raw JSON text. Projection caches allow only the three derived
 paths, carry a 60-second expiry and a conservative 30,000 UTF-16-unit limit.
