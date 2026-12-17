@@ -71,12 +71,15 @@ function verifyBackendRuntime(){
   const path='/backendChecks/'+Utilities.getUuid(),now=Date.now();
   const snapshot=databaseRequest(path);
   const record=initializeRecord(null,now),requestId='r-'+Utilities.getUuid();
+  if(record.game.credits!==500)throw new Error('Initial grant failed');
+  const daily=planAction(record,{action:'daily',payload:{},revision:0,requestId:'r-'+Utilities.getUuid()},{now}).record;
+  if(daily.game.credits!==650)throw new Error('Daily grant failed');
   const command={action:'deal',payload:{},revision:0,requestId};
   const next=planAction(record,command,{now,deck:serverDeck,card:()=>0}).record;
   if(!snapshot.etag||databaseRequest(path,'put',next,snapshot.etag).conflict)throw new Error('Initial CAS failed');
   if(!databaseRequest(path,'put',record,snapshot.etag).conflict)throw new Error('Stale CAS was accepted');
   const stored=databaseRequest(path).value;
-  if(stored.game.credits!==990||stored.public.deck!==undefined||!planAction(stored,command,{now}).duplicate)throw new Error('Stored record mismatch');
+  if(stored.game.credits!==490||stored.public.deck!==undefined||!planAction(stored,command,{now}).duplicate)throw new Error('Stored record mismatch');
   const capped=planAction({...record,game:{...record.game,credits:25,bet:40}},{...command,payload:{bet:40}},{now,deck:serverDeck}).record;
   if(capped.game.bet!==25||capped.game.credits!==0||capped.public.bet!==25)throw new Error('Stake cap failed');
   const won={...next,game:{...next.game,phase:'win',win:20}};
@@ -92,5 +95,5 @@ function verifyBackendRuntime(){
   publishLeaderboard(rankStore,{uid:'runtime-check',displayName:'Runtime check'},{credits:330,revision:3});
   publishLeaderboard(rankStore,{uid:'runtime-check'},{credits:990,revision:1});
   if(databaseRequest(rankPath).value.credits!==330)throw new Error('Ranking stale protection failed');
-  console.log(JSON.stringify({rankingVerified:true,verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,threeThreesWin:threes.win,multipliers}));
+  console.log(JSON.stringify({initialCredits:record.game.credits,dailyReward:daily.game.credits-record.game.credits,rankingVerified:true,verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,threeThreesWin:threes.win,multipliers}));
 }

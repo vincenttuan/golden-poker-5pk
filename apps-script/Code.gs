@@ -40,7 +40,7 @@ function shuffledDeck() {
   for(let i=51;i>0;i--){const j=randomInt(i+1);[deck[i],deck[j]]=[deck[j],deck[i]];}
   return deck;
 }
-function freshState() {return {version:1,credits:1000,bet:10,phase:'ready',hand:[],deck:[],held:[false,false,false,false,false],win:0,result:null,rounds:0,doubles:0,doubleCard:null,doubleOutcome:null,lastDaily:''};}
+function freshState() {return {version:1,credits:500,bet:10,phase:'ready',hand:[],deck:[],held:[false,false,false,false,false],win:0,result:null,rounds:0,doubles:0,doubleCard:null,doubleOutcome:null,lastDaily:''};}
 // Royal flush (1000x) and five doubles (32x) must remain safe integers.
 const MAX_BET=Math.floor(Number.MAX_SAFE_INTEGER/32001);
 function nextBet(s,requested=s.bet){return Math.min(requested,s.credits,MAX_BET);}
@@ -49,7 +49,7 @@ function adjustBet(s,current,delta){
   return Math.min(s.credits,MAX_BET,Math.max(floor,current+delta));
 }
 function taiwanDate(now=Date.now()){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));}
-function claimDaily(s,now=Date.now()){const today=taiwanDate(now);return s.phase==='ready'&&s.lastDaily!==today?{...s,credits:s.credits+200,lastDaily:today}:s;}
+function claimDaily(s,now=Date.now()){const today=taiwanDate(now);return s.phase==='ready'&&s.lastDaily!==today?{...s,credits:s.credits+150,lastDaily:today}:s;}
 function normalizeState(s){return s?{...freshState(),...s,hand:s.hand||[],deck:s.deck||[],held:s.held||[false,false,false,false,false]}:null;}
 function deal(s,deck=shuffledDeck(),requested=s.bet) {
   if(s.phase!=='ready'||s.credits<=0) return s;
@@ -151,7 +151,7 @@ function planAction(record,command,env){
     s=guess(s,c.payload.choice,env.card());
   }
   else {
-    if(s.lastDaily===taiwanDate(env.now))fail('already-claimed','今天已經領過 200 分。');
+    if(s.lastDaily===taiwanDate(env.now))fail('already-claimed','今天已經領過每日獎勵。');
     s=claimDaily(s,env.now);
   }
   if(!validSaved(s))fail('out-of-range','積分超過可處理範圍，請聯絡開發者。');
@@ -194,24 +194,27 @@ function rankLeaderboard(entries){
     .slice(0,100).map((v,i,rows)=>{if(i===0||v.credits!==rows[i-1].credits)rank=i+1;return {...v,rank};});
 }
 function setupLeaderboard({document,onVisibility=()=>{}}){
-  const $=id=>document.getElementById(id),dialog=$('leaderboardDialog');let uid=null;
+  const $=id=>document.getElementById(id),dialog=$('leaderboardDialog');let uid=null,developer=false,presence=null;const indicators=new Map();
+  function paintPresence(){for(const [id,node] of indicators){const sessions=presence?.[id],online=sessions===undefined?null:Object.values(sessions).some(v=>v?.online===true);node.textContent=online===null?'◌ 狀態同步中':online?'● 在線':'○ 離線';node.className='leaderboard-presence'+(online?' is-online':'');}}
   $('leaderboardButton').onclick=()=>{dialog.showModal();onVisibility(true);};
   $('closeLeaderboard').onclick=()=>dialog.close();dialog.addEventListener('close',()=>onVisibility(false));
   dialog.addEventListener('click',event=>{if(event.target!==dialog)return;const r=dialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dialog.close();});
   return {
     get open(){return dialog.open;},
-    session(user){uid=user?.uid||null;$('leaderboardBody').replaceChildren();$('leaderboardStatus').textContent=uid?'排行榜載入中…':'登入 Google 帳號後即可查看排行榜。';},
+    session(user){uid=user?.uid||null;developer=user?.developer===true;presence=null;indicators.clear();$('leaderboardBody').replaceChildren();$('leaderboardStatus').textContent=uid?'排行榜載入中…':'登入 Google 帳號後即可查看排行榜。';},
+    presence(next){presence=developer?next:null;paintPresence();},
     update(entries,error=''){
       if(error){$('leaderboardStatus').textContent=error;return;}
-      const rows=rankLeaderboard(entries);$('leaderboardBody').replaceChildren();
+      const rows=rankLeaderboard(entries);indicators.clear();$('leaderboardBody').replaceChildren();
       for(const entry of rows){
         const tr=document.createElement('tr');if(entry.uid===uid)tr.className='is-me';
         const rank=document.createElement('td');rank.textContent=entry.rank;
         const player=document.createElement('td'),identity=document.createElement('div');identity.className='leaderboard-player';
         const avatar=googleAvatar(entry.photoURL);if(avatar){const img=document.createElement('img');img.src=avatar;img.alt='';img.width=28;img.height=28;img.loading='lazy';img.referrerPolicy='no-referrer';img.onerror=()=>img.remove();identity.append(img);}
-        const name=document.createElement('span');name.textContent=String(entry.name||'玩家')+(entry.uid===uid?'（你）':'');identity.append(name);player.append(identity);
+        const name=document.createElement('span');name.textContent=String(entry.name||'玩家')+(entry.uid===uid?'（你）':'');const details=document.createElement('div');details.append(name);if(developer){const indicator=document.createElement('small');indicator.title='僅開發者可見；背景分頁仍算在線，斷線判定可能稍有延遲。';details.append(indicator);indicators.set(entry.uid,indicator);}identity.append(details);player.append(identity);
         const credits=document.createElement('td');credits.textContent=entry.credits.toLocaleString('en-US');tr.append(rank,player,credits);$('leaderboardBody').append(tr);
       }
+      paintPresence();
       $('leaderboardStatus').textContent=rows.length?`前 ${rows.length} 位玩家 · 同分並列，後續名次跳號 · 0 分也列入排名`:'目前還沒有玩家紀錄。';
     }
   };
@@ -305,12 +308,15 @@ function verifyBackendRuntime(){
   const path='/backendChecks/'+Utilities.getUuid(),now=Date.now();
   const snapshot=databaseRequest(path);
   const record=initializeRecord(null,now),requestId='r-'+Utilities.getUuid();
+  if(record.game.credits!==500)throw new Error('Initial grant failed');
+  const daily=planAction(record,{action:'daily',payload:{},revision:0,requestId:'r-'+Utilities.getUuid()},{now}).record;
+  if(daily.game.credits!==650)throw new Error('Daily grant failed');
   const command={action:'deal',payload:{},revision:0,requestId};
   const next=planAction(record,command,{now,deck:serverDeck,card:()=>0}).record;
   if(!snapshot.etag||databaseRequest(path,'put',next,snapshot.etag).conflict)throw new Error('Initial CAS failed');
   if(!databaseRequest(path,'put',record,snapshot.etag).conflict)throw new Error('Stale CAS was accepted');
   const stored=databaseRequest(path).value;
-  if(stored.game.credits!==990||stored.public.deck!==undefined||!planAction(stored,command,{now}).duplicate)throw new Error('Stored record mismatch');
+  if(stored.game.credits!==490||stored.public.deck!==undefined||!planAction(stored,command,{now}).duplicate)throw new Error('Stored record mismatch');
   const capped=planAction({...record,game:{...record.game,credits:25,bet:40}},{...command,payload:{bet:40}},{now,deck:serverDeck}).record;
   if(capped.game.bet!==25||capped.game.credits!==0||capped.public.bet!==25)throw new Error('Stake cap failed');
   const won={...next,game:{...next.game,phase:'win',win:20}};
@@ -326,5 +332,5 @@ function verifyBackendRuntime(){
   publishLeaderboard(rankStore,{uid:'runtime-check',displayName:'Runtime check'},{credits:330,revision:3});
   publishLeaderboard(rankStore,{uid:'runtime-check'},{credits:990,revision:1});
   if(databaseRequest(rankPath).value.credits!==330)throw new Error('Ranking stale protection failed');
-  console.log(JSON.stringify({rankingVerified:true,verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,threeThreesWin:threes.win,multipliers}));
+  console.log(JSON.stringify({initialCredits:record.game.credits,dailyReward:daily.game.credits-record.game.credits,rankingVerified:true,verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,threeThreesWin:threes.win,multipliers}));
 }

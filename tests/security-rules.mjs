@@ -18,5 +18,25 @@ try{
  await assertFails(get(query(ref(alice,'leaderboard'),orderByChild('credits'),limitToLast(101))));checks++;
  await assertFails(get(query(ref(alice,'leaderboard'),orderByChild('name'),limitToLast(100))));checks++;
  for(const db of clients.slice(1)){await assertFails(get(query(ref(db,'leaderboard'),orderByChild('credits'),limitToLast(100))));checks++;}
+ const developer=env.authenticatedContext('dev',{...claims,email:'vincenttuan@gmail.com'}).database();
+ const online={session:'00000000-0000-4000-8000-000000000001',online:true},otherSession={session:'00000000-0000-4000-8000-000000000002',online:true};
+ await assertSucceeds(set(ref(alice,'presence/alice/0'),online));checks++;
+ await assertSucceeds(get(ref(alice,'presence/alice')));checks++;
+ await assertSucceeds(get(ref(developer,'presence/alice')));checks++;
+ for(const db of [...clients,developer]){await assertFails(get(ref(db,'presence')));checks++;}
+ for(const db of clients){await assertFails(get(ref(db,'presence/bob')));checks++;await assertFails(set(ref(db,'presence/bob/0'),online));checks++;}
+ for(const db of clients.slice(1)){await assertFails(set(ref(db,'presence/alice/1'),online));checks++;}
+ for(const value of [true,123,'online',{...online,credits:99999},{online:true}]){await assertFails(set(ref(alice,'presence/alice/1'),value));checks++;}
+ for(let i=1;i<8;i++){await assertSucceeds(set(ref(alice,'presence/alice/'+i),online));checks++;}
+ await assertFails(set(ref(alice,'presence/alice/8'),online));checks++;
+ await assertFails(set(ref(alice,'presence/alice/0'),otherSession));checks++;
+ await assertSucceeds(set(ref(alice,'presence/alice/0'),{...online,online:false}));checks++;
+ await assertSucceeds(set(ref(alice,'presence/alice/0'),otherSession));checks++;
+ await assertFails(set(ref(alice,'presence/alice/0'),{...online,online:false}));checks++;
+ await assertFails(set(ref(alice,'presence/alice/0'),null));checks++;
+ for(const extra of [{email_verified:false},{firebase:{sign_in_provider:'password'}},{email:'other@gmail.com'}]){
+  const db=env.authenticatedContext('impostor',{...claims,email:'vincenttuan@gmail.com',...extra}).database();await assertFails(get(ref(db,'presence/alice')));checks++;
+ }
+ await assertFails(set(ref(developer,'presence/alice/0'),online));checks++;
  console.log(`PASS ${checks} database authorization assertions`);
 }finally{await env.cleanup();}

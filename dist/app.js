@@ -1,26 +1,34 @@
-import {setupLeaderboard} from './leaderboard.js?v=2.3.0';
-import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.3.0';
-import {ArcadeSound} from './sound.js?v=2.3.0';
-import {cardMarkup} from './cards.js?v=2.3.0';
-import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.3.0';
+import {isDeveloper,createPresence,watchPresence} from './presence.js?v=2.3.2';
+import {setupLeaderboard} from './leaderboard.js?v=2.3.2';
+import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.3.2';
+import {ArcadeSound} from './sound.js?v=2.3.2';
+import {cardMarkup} from './cards.js?v=2.3.2';
+import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.3.2';
 
 const $=id=>document.getElementById(id);const renderedHTML=new Map();const html=(id,value)=>{if(renderedHTML.get(id)!==value){$(id).innerHTML=value;renderedHTML.set(id,value);}};const number=n=>n.toLocaleString('en-US');
 const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null,draftBet=null;
-let rankAPI=null,rankDB=null,stopRanking=null;
+let rankAPI=null,rankDB=null,stopRanking=null,rankingPresence=null,playerPresence=null,rankingGeneration=0;
 const leaderboard=setupLeaderboard({document,onVisibility:()=>syncRanking()});
-function syncRanking(){stopRanking?.();stopRanking=null;if(!leaderboard.open||document.hidden||!user||!rankAPI)return;stopRanking=rankAPI.onValue(rankAPI.query(rankAPI.ref(rankDB,'leaderboard'),rankAPI.orderByChild('credits'),rankAPI.limitToLast(100)),snapshot=>leaderboard.update(snapshot.val()),()=>leaderboard.update(null,'排行榜暫時無法讀取，請關閉後重試。'));}
+function syncRanking(){
+  const token=++rankingGeneration;stopRanking?.();stopRanking=null;rankingPresence?.close();rankingPresence=null;leaderboard.presence(null);
+  if(!leaderboard.open||document.hidden||!user||!rankAPI||!connected)return;
+  if(isDeveloper(user))rankingPresence=watchPresence(rankAPI,rankDB,next=>{if(token===rankingGeneration)leaderboard.presence(next);});
+  stopRanking=rankAPI.onValue(rankAPI.query(rankAPI.ref(rankDB,'leaderboard'),rankAPI.orderByChild('credits'),rankAPI.limitToLast(100)),snapshot=>{
+    if(token!==rankingGeneration)return;const entries=snapshot.val();leaderboard.update(entries);rankingPresence?.update(entries);
+  },()=>{if(token===rankingGeneration)leaderboard.update(null,'排行榜暫時無法讀取，請關閉後重試。');});
+}
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let collectionPreview=null,collectionController=null;
 let preferences={};try{preferences=JSON.parse(localStorage.getItem('5pk-preferences')||'{}');}catch{}
 sound.enabled=preferences.sound!==false;sound.musicEnabled=preferences.music??sound.enabled;sound.volume=typeof preferences.volume==='number'?Math.max(0,Math.min(1,preferences.volume)):.32;
 if(preferences.crt===false)$('screen').classList.remove('crt');
-const account=document.createElement('div');account.className='account-bar';account.innerHTML='<span class="account-name" id="accountName">正在連接遊戲…</span><div class="account-buttons"><button id="retryButton" hidden>確認上次操作</button><button id="dailyButton" disabled>每日領取 ＋200</button><button id="loginButton" disabled>Google 登入</button><button id="logoutButton" hidden>登出</button></div>';
+const account=document.createElement('div');account.className='account-bar';account.innerHTML='<span class="account-name" id="accountName">正在連接遊戲…</span><div class="account-buttons"><button id="retryButton" hidden>確認上次操作</button><button id="dailyButton" disabled>每日領取 ＋150</button><button id="loginButton" disabled>Google 登入</button><button id="logoutButton" hidden>登出</button></div>';
 document.querySelector('.marquee').after(account);
 $('coinButton').remove();document.querySelector('.cabinet-footer>span:first-child').innerHTML='<i></i> 押分可調・虛擬積分';
 document.querySelector('.screen-top>span:last-child').innerHTML='押分 <b>＋10／－10</b>';
 $('betButton').outerHTML='<div class="bet-adjust" role="group" aria-label="調整下一局押分"><small>調整押分</small><div><button id="betDown" aria-label="押分減少 10" disabled>−10</button><button id="betUp" aria-label="押分增加 10" disabled>＋10</button></div><span id="betHint">沿用上一局</span></div>';
-document.querySelector('.dialog-body ol').innerHTML='<li><b>Google 登入：</b>每個帳號首次獲得 1,000 遊戲分。</li><li><b>開始發牌：</b>發牌前可用＋10／－10調整押分。下一局沿用上局押分，餘額不足則押剩餘積分；0 分不能開局。牌局開始後押分固定，獎分＝本局押分×倍率。</li><li><b>選擇不要的牌：</b>預設保留全部。點選不要的牌，牌會上移並標示「換掉」；再點一次可取消。</li><li><b>換牌、收分：</b>只換掉選中的牌，其餘保留；沒選牌則按「確定」保留全部。每局換牌一次，依最高牌型計分，可直接按大／小挑戰，或按收分。</li>';
-document.querySelectorAll('.dialog-body p')[2].textContent='每日可領 200 分，依台灣時間 00:00 換日，每帳號每天一次。進度儲存在 Firebase，重新登入會接續原牌局。此為復古風格重現，使用原創合成音效與範例倍率。';
+document.querySelector('.dialog-body ol').innerHTML='<li><b>Google 登入：</b>每個帳號首次獲得 500 遊戲分。</li><li><b>開始發牌：</b>發牌前可用＋10／－10調整押分。下一局沿用上局押分，餘額不足則押剩餘積分；0 分不能開局。牌局開始後押分固定，獎分＝本局押分×倍率。</li><li><b>選擇不要的牌：</b>預設保留全部。點選不要的牌，牌會上移並標示「換掉」；再點一次可取消。</li><li><b>換牌、收分：</b>只換掉選中的牌，其餘保留；沒選牌則按「確定」保留全部。每局換牌一次，依最高牌型計分，可直接按大／小挑戰，或按收分。</li>';
+document.querySelectorAll('#helpDialog .dialog-body p')[2].textContent='每日可領 150 分，依台灣時間 00:00 換日，每帳號每天一次。進度儲存在 Firebase，重新登入會接續原牌局。此為復古風格重現，使用原創合成音效與範例倍率。';
 document.querySelector('.shortcut').textContent='鍵盤：1–5 選擇不要的牌 · Space 開始／換牌 · C 收分 · ← 小 · → 大 · M 音效';
 
 function savePreferences(){try{localStorage.setItem('5pk-preferences',JSON.stringify({sound:sound.enabled,music:sound.musicEnabled,volume:sound.volume,crt:$('screen').classList.contains('crt')}));}catch{}}
@@ -29,7 +37,7 @@ function renderSound(){ $('musicButton').setAttribute('aria-pressed',String(soun
 function message(){
   if(notification)return notification;
   if(collectionPreview)return [collectionPreview.win>0?'得分轉入 CREDIT':'正在確認收分…',`收分速度 ×${collectionPreview.speed}・${collectionPreview.win>0?'得分減少，積分增加':'確認完成即可繼續遊戲'}`];
-  if(!user)return ['Google 登入・開始遊戲','首次 1,000 分・每日可領 200 分'];
+  if(!user)return ['Google 登入・開始遊戲','首次 500 分・每日可領 150 分'];
   if(!service)return ['正在讀取你的牌局','請稍候'];
   if(service.enabled===false)return ['遊戲維護中','請稍後再試，積分與進度會保留'];
   if(service.pending&&!busy)return ['正在確認上次操作','請按「確認上次操作」，不會重複扣分'];
@@ -38,7 +46,7 @@ function message(){
   if(state.phase==='holding')return ['請選擇不要的牌',`已選 ${state.held.filter(h=>!h).length} 張換掉・${state.held.every(Boolean)?'按「確定」保留全部':'再點取消，選好後按「換牌」'}`];
   if(state.phase==='guess')return ['猜大或小・得分再加倍','也可以按「收分」領取目前得分'];
   if(state.phase==='win')return [state.doubleOutcome===true?'猜中了！得分加倍':`${state.result?.name||'中獎'}！恭喜得分`,state.doubles>=5?'已完成五次比大小，請按收分':'按「大／小」挑戰，或按「收分」領取'];
-  if(state.credits<=0)return ['積分不足・今天打卡了嗎？','每日可領取 200 分，台灣時間 00:00 更新'];
+  if(state.credits<=0)return ['積分不足・今天打卡了嗎？','每日可領取 150 分，台灣時間 00:00 更新'];
   if(state.doubleOutcome===false)return ['本次未猜中・再接再厲','按開始進行下一局'];
   if(state.result?.multiplier===0)return ['再接再厲・下一把好牌',`按開始，本局押 ${number(selectedBet())} 分`];
   return ['歡迎光臨・請按開始發牌',`本局押 ${number(selectedBet())} 分・J 以上一對起獎`];
@@ -69,7 +77,7 @@ function render(){
   $('collectButton').disabled=!live||!['win','guess'].includes(state.phase);
   $('collectButton').querySelector('strong').textContent=collectionPreview?'收分中':'收 分';
   $('smallButton').disabled=$('bigButton').disabled=!live||!['win','guess'].includes(state.phase)||state.doubles>=5;
-  const claimed=state.lastDaily===taiwanDate();$('dailyButton').disabled=!live||state.phase!=='ready'||claimed;$('dailyButton').textContent=claimed?'今日已領 ＋200':'每日領取 ＋200';
+  const claimed=state.lastDaily===taiwanDate();$('dailyButton').disabled=!live||state.phase!=='ready'||claimed;$('dailyButton').textContent=claimed?'今日已領':'每日領取 ＋150';
   $('retryButton').hidden=!service?.pending||busy;$('retryButton').disabled=!connected;
   $('logoutButton').hidden=!user;$('logoutButton').disabled=busy;$('loginButton').hidden=Boolean(user);
   $('roundInfo').textContent=`局數 ${String(state.rounds).padStart(4,'0')}`;
@@ -120,7 +128,7 @@ async function execute(action,payload={}){
       if(state.win){$('screen').classList.remove('flash-win');void $('screen').offsetWidth;$('screen').classList.add('flash-win');}
     }
     if(action==='collect'){sound.play('collect');notification=[`已收分 ＋${number(old.win)}`,'積分已儲存，按開始再玩一局'];}
-    if(action==='daily'){sound.play('coin');notification=['每日獎勵 ＋200 分','明天台灣時間 00:00 後可再次領取'];}
+    if(action==='daily'){sound.play('coin');notification=['每日獎勵 ＋150 分','明天台灣時間 00:00 後可再次領取'];}
     if(action==='double')sound.play('double');
     render();
   }catch(error){if(token!==animationId)return;collectionPreview=null;collectionController=null;busy=false;masked.clear();notify('操作未完成',errorMessage(error));}
@@ -145,15 +153,12 @@ document.addEventListener('visibilitychange',()=>{sound.syncMusic();syncRanking(
 renderSound();render();
 
 async function boot(){
-  if(document.documentElement.dataset.localPreview==='true'){
-    const {LocalPreviewService}=await import('./game-service.js?v=2.3.0');service=new LocalPreviewService();state=await service.load();user={displayName:'本機預覽・不連接帳號'};connected=true;$('logoutButton').hidden=true;leaderboard.session({uid:'preview'});leaderboard.update({preview:{name:'本機預覽',credits:1000},other:{name:'範例玩家',credits:1000},third:{name:'範例玩家 2',credits:500}});render();return;
-  }
   const {initializeApp}=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js');
   const authAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js');
   const databaseAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js');
-  const {firebaseConfig}=await import('./firebase-config.js');const {ScriptGameService}=await import('./secure-service.js?v=2.3.0');
+  const {firebaseConfig}=await import('./firebase-config.js');const {ScriptGameService}=await import('./secure-service.js?v=2.3.2');
   const app=initializeApp(firebaseConfig),auth=authAPI.getAuth(app),db=databaseAPI.getDatabase(app);auth.languageCode='zh-TW';rankAPI=databaseAPI;rankDB=db;
-  databaseAPI.onValue(databaseAPI.ref(db,'.info/connected'),snapshot=>{connected=snapshot.val()===true;render();});
+  databaseAPI.onValue(databaseAPI.ref(db,'.info/connected'),snapshot=>{connected=snapshot.val()===true;syncRanking();render();});
   $('loginButton').disabled=false;$('welcomeLogin').disabled=false;$('accountName').textContent='登入，接續你的遊戲';
   let loginPending=false;
   const showLogin=()=>{if(!$('loginDialog').open)$('loginDialog').showModal();};
@@ -168,11 +173,12 @@ async function boot(){
   };
   $('loginButton').onclick=()=>{showLogin();};$('welcomeLogin').onclick=login;
   $('laterLogin').onclick=()=>{$('loginDialog').close();};
-  $('logoutButton').onclick=async()=>{if(busy)return;await authAPI.signOut(auth);};
+  $('logoutButton').onclick=async()=>{if(busy)return;void playerPresence?.close();playerPresence=null;await authAPI.signOut(auth);};
   authAPI.onAuthStateChanged(auth,async nextUser=>{
-    const token=++animationId;collectionController?.abort();collectionController=null;collectionPreview=null;service?.dispose?.();unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();draftBet=null;busy=false;masked.clear();pendingState=null;notification=null;leaderboard.session(user);syncRanking();render();
+    const token=++animationId;void playerPresence?.close();playerPresence=null;collectionController?.abort();collectionController=null;collectionPreview=null;service?.dispose?.();unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();draftBet=null;busy=false;masked.clear();pendingState=null;notification=null;leaderboard.session(user?{uid:user.uid,developer:isDeveloper(user)}:null);syncRanking();render();
     if(!user){$('accountName').textContent='登入，接續你的遊戲';$('loginStatus').textContent='按下 Google 登入即可開始，遊戲進度會自動儲存。';showLogin();return;}
     if($('loginDialog').open)$('loginDialog').close();
+    playerPresence=createPresence(databaseAPI,db,user.uid);
     const currentService=new ScriptGameService(databaseAPI,db,user);
     try{
       const saved=await currentService.load();if(token!==animationId){currentService.dispose();return;}state=saved;service=currentService;render();

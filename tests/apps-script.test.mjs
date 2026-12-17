@@ -20,10 +20,10 @@ const token=(extra={})=>'e30.'+Buffer.from(JSON.stringify({aud:'golden-5pk-vince
 const command=action=>({action,revision:0,payload:{},requestId:'r-'+randomUUID()});
 function post(r,c,idToken=token()){r.c.event={postData:{contents:JSON.stringify({idToken,command:c})}};return vm.runInContext('doPost(event)',r.c);}
 test('Apps Script authenticates, stores private deck and exposes safe projection',()=>{
- const r=runtime();assert.equal(post(r,command('init')).state.credits,1000);
- const c=command('deal'),a=post(r,c),b=post(r,c);assert.equal(a.ok,true);assert.equal(a.state.credits,990);assert.equal(b.state.credits,990);assert.equal(a.state.deck,undefined);
+ const r=runtime();assert.equal(post(r,command('init')).state.credits,500);
+ const c=command('deal'),a=post(r,c),b=post(r,c);assert.equal(a.ok,true);assert.equal(a.state.credits,490);assert.equal(b.state.credits,490);assert.equal(a.state.deck,undefined);
  assert.equal(r.records.get('/accounts/alice.json').value.game.deck.length,47);
- assert.deepEqual(r.records.get('/leaderboard/alice.json').value,{name:'Alice',photoURL:'https://lh3.googleusercontent.com/a/test',credits:990,revision:1});
+ assert.deepEqual(r.records.get('/leaderboard/alice.json').value,{name:'Alice',photoURL:'https://lh3.googleusercontent.com/a/test',credits:490,revision:1});
  assert.ok(r.calls.filter(c=>c.url.includes('accounts/alice')).every(c=>c.options.headers.Authorization==='Bearer owner-test-token'));
  assert.ok(!JSON.stringify(a).includes('owner-test-token'));assert.ok(!source.includes('LockService'));
 });
@@ -31,6 +31,13 @@ test('wrong audience, provider, UID or expired token rejected before database',(
  for(const extra of [{aud:'other'},{iss:'other'},{sub:'bob'},{exp:1},{firebase:{sign_in_provider:'password'}}]){
   const r=runtime(),result=post(r,command('init'),token(extra));assert.equal(result.error.code,'unauthenticated');assert.equal(r.records.size,0);
  }
+});
+test('deployed bundle grants 500 once and daily 150 once, including leaderboard',()=>{
+ const r=runtime();assert.equal(post(r,command('init')).state.credits,500);
+ const daily=command('daily');assert.equal(post(r,daily).state.credits,650);
+ assert.equal(post(r,daily).state.credits,650);
+ assert.equal(post(r,command('init')).state.credits,650);
+ assert.equal(r.records.get('/leaderboard/alice.json').value.credits,650);
 });
 test('malformed command rejected before URL fetch; maintenance fails closed',()=>{
  const r=runtime();assert.equal(post(r,{...command('deal'),payload:{credits:99999}}).error.code,'invalid-argument');assert.equal(r.calls.length,0);

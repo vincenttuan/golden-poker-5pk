@@ -5,14 +5,14 @@ const cmd=(action,revision=0,payload={},requestId='r-'+randomUUID())=>({action,r
 const env={now:Date.parse('2026-12-17T04:00:00Z'),deck:()=>Array.from({length:52},(_,i)=>i),card:()=>6};
 const apply=(r,c,extra={})=>planAction(r,c,{...env,now:Math.max(env.now,r.updatedAt+300),...extra}).record;
 test('server first grant once; player projection hides all private data',()=>{
-  const r=initializeRecord(null,env.now);assert.equal(r.game.credits,1000);
+  const r=initializeRecord(null,env.now);assert.equal(r.game.credits,500);
   assert.equal(planAction(r,cmd('init'),env).duplicate,true);
   const d=apply(r,cmd('deal'));assert.equal(d.game.deck.length,47);assert.equal(d.public.deck,undefined);
   assert.equal(d.public.game,undefined);assert.equal(d.public.receipts[d.order[0]],1);assert.equal(d.public.receipts[d.order[0]]?.fingerprint,undefined);
 });
 test('duplicate deal, mismatched request payload and stale revisions',()=>{
   const r=initializeRecord(null,env.now),c=cmd('deal'),d=apply(r,c);
-  assert.equal(d.game.credits,990);assert.equal(planAction(d,c,env).duplicate,true);
+  assert.equal(d.game.credits,490);assert.equal(planAction(d,c,env).duplicate,true);
   assert.throws(()=>apply(d,{...c,action:'daily'}),{code:'request-reused'});
   assert.throws(()=>apply(d,cmd('draw',0,{held:Array(5).fill(true)})),{code:'conflict'});
 });
@@ -26,7 +26,7 @@ test('phase checks reject repeat payout and double above five',()=>{
   r=apply(r,cmd('draw',1,{held:Array(5).fill(true)}));assert.equal(r.game.win,1000);
   for(let i=0;i<5;i++){r=apply(r,cmd('double',r.revision));r=apply(r,cmd('guess',r.revision,{choice:'big'}));}
   assert.throws(()=>apply(r,cmd('double',r.revision)),{code:'failed-precondition'});
-  r=apply(r,cmd('collect',r.revision));assert.equal(r.game.credits,32990);
+  r=apply(r,cmd('collect',r.revision));assert.equal(r.game.credits,32490);
   assert.throws(()=>apply(r,cmd('collect',r.revision)),{code:'failed-precondition'});
 });
 test('receipt size stays bounded; evicted requests cannot debit again',()=>{
@@ -40,12 +40,20 @@ test('receipt size stays bounded; evicted requests cannot debit again',()=>{
 });
 test('daily uses server Taiwan midnight; duplicate grant denied',()=>{
   let r=initializeRecord(null,env.now);const before=Date.parse('2026-12-17T15:59:59Z');
-  r=apply(r,cmd('daily'),{now:before});assert.equal(r.game.credits,1200);
+  r=apply(r,cmd('daily'),{now:before});assert.equal(r.game.credits,650);
   assert.throws(()=>apply(r,cmd('daily',1),{now:before+500}),{code:'already-claimed'});
-  r=apply(r,cmd('daily',1),{now:before+1001});assert.equal(r.game.credits,1400);
+  r=apply(r,cmd('daily',1),{now:before+1001});assert.equal(r.game.credits,800);
+});
+test('existing balance and prior daily claim survive grant changes; next day adds only 150',()=>{
+  const store=memoryStore(),before=Date.parse('2026-12-17T15:59:59Z');
+  const record=initializeRecord({...freshState(),credits:1200,lastDaily:'2026-12-17'},before);
+  store.records.set('existing',{value:record,etag:1});
+  assert.equal(applyCommand(store,'existing',cmd('init'),{...env,now:before}).credits,1200);
+  assert.throws(()=>applyCommand(store,'existing',cmd('daily'),{...env,now:before}),{code:'already-claimed'});
+  assert.equal(applyCommand(store,'existing',cmd('daily'),{...env,now:before+1001}).credits,1350);
 });
 test('legacy retains balance; exposed unfinished deck refunded and never reused',()=>{
-  const old=deal(freshState(),env.deck());const r=initializeRecord(old,env.now);
+  const old=deal({...freshState(),credits:1000},env.deck());const r=initializeRecord(old,env.now);
   assert.equal(r.game.credits,1000);assert.equal(r.game.phase,'ready');assert.equal(r.game.deck.length,0);assert.equal(r.migration.unverified,true);
   const winning={...old,phase:'win',win:50};assert.equal(initializeRecord(winning,env.now).game.credits,1040);
   assert.throws(()=>initializeRecord({...old,credits:-1},env.now),{code:'migration-required'});
@@ -57,14 +65,14 @@ test('CAS collision same UID loses no credit and duplicate request succeeds once
   const store=memoryStore(),init=cmd('init');applyCommand(store,'a',init,env);
   const cas=store.compareAndSet.bind(store),c=cmd('deal');let raced=false;
   store.compareAndSet=(uid,tag,value)=>{if(!raced){raced=true;applyCommand({...store,compareAndSet:cas},uid,c,env);}return cas(uid,tag,value);};
-  const result=applyCommand(store,'a',c,env);assert.equal(result.credits,990);assert.equal(result.revision,1);
+  const result=applyCommand(store,'a',c,env);assert.equal(result.credits,490);assert.equal(result.revision,1);
 });
 test('1000 accounts each require constant two account operations; no shared lock',()=>{
   const store=memoryStore();for(let i=0;i<1000;i++)applyCommand(store,'u'+i,cmd('init'),env);
   store.counts.reads=store.counts.writes=store.counts.legacy=0;
   for(let i=0;i<1000;i++)applyCommand(store,'u'+i,cmd('deal'),env);
   assert.deepEqual(store.counts,{reads:1000,writes:1000,legacy:0});
-  for(const r of store.records.values())assert.equal(r.value.public.credits,990);
+  for(const r of store.records.values())assert.equal(r.value.public.credits,490);
 });
 test('CAS retry bounded and missing ETag cannot silently overwrite (adapter guard)',()=>{
   const store=memoryStore();store.compareAndSet=()=>false;

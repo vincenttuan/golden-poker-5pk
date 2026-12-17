@@ -19,12 +19,12 @@ test('不足額不取整十：50延續剩35，35成為下一局延續值',()=>{
 });
 test('server stores selected stake; payout and collect use locked round stake',()=>{
  let r=initializeRecord(null,100);r=run(r,command('deal',0,{bet:40}));
- assert.equal(r.public.bet,40);assert.equal(r.game.credits,960);
+ assert.equal(r.public.bet,40);assert.equal(r.game.credits,460);
  assert.throws(()=>run(r,command('deal',1,{bet:100})),{code:'failed-precondition'});
  assert.throws(()=>run(r,command('draw',1,{held,bet:100})),{code:'invalid-argument'});
  r=run(r,command('draw',1,{held}));assert.equal(r.game.win,4000);
- r=run(r,command('collect',2));assert.equal(r.game.credits,4960);
- r=run(r,command('deal',3));assert.equal(r.game.bet,40);assert.equal(r.game.credits,4920);
+ r=run(r,command('collect',2));assert.equal(r.game.credits,4460);
+ r=run(r,command('deal',3));assert.equal(r.game.bet,40);assert.equal(r.game.credits,4420);
 });
 test('server clamps requested stake against authoritative credits; no overdraft',()=>{
  for(const credits of [5,35]){let r=initializeRecord(null,100);r.game.credits=credits;
@@ -34,7 +34,7 @@ test('server clamps requested stake against authoritative credits; no overdraft'
 });
 test('same request/stake retry deducts once; altered stake is not same request',()=>{
  const r=initializeRecord(null,100),c=command('deal',0,{bet:30}),d=run(r,c);
- assert.equal(run(d,c).game.credits,970);
+ assert.equal(run(d,c).game.credits,470);
  assert.throws(()=>run(d,{...c,payload:{bet:40}}),{code:'request-reused'});
 });
 test('invalid stakes rejected; old empty payload and existing 10-point hand compatible',()=>{
@@ -57,14 +57,14 @@ test('direct size guess after winning is atomic, replay-safe, and capped at five
  assert.equal(run(r,c).game.win,4000);
  for(let i=1;i<5;i++)r=run(r,command('guess',r.revision,{choice:'big'}));
  assert.equal(r.game.win,64000);assert.throws(()=>run(r,command('guess',r.revision,{choice:'big'})),{code:'failed-precondition'});
- r=run(r,command('collect',r.revision));assert.equal(r.game.credits,64980);
+ r=run(r,command('collect',r.revision));assert.equal(r.game.credits,64480);
 });
 
 test('direct wrong guess loses only winnings; nonwinning phases reject guessing',()=>{
  let r=initializeRecord(null,100);assert.throws(()=>run(r,command('guess',0,{choice:'big'})),{code:'failed-precondition'});
  r=run(r,command('deal',0,{bet:30}));assert.throws(()=>run(r,command('guess',1,{choice:'big'})),{code:'failed-precondition'});
  r=run(r,command('draw',r.revision,{held}));r=run(r,command('guess',r.revision,{choice:'small'}));
- assert.equal(r.game.win,0);assert.equal(r.game.phase,'ready');assert.equal(r.game.credits,970);assert.equal(r.game.bet,30);
+ assert.equal(r.game.win,0);assert.equal(r.game.phase,'ready');assert.equal(r.game.credits,470);assert.equal(r.game.bet,30);
 });
 
 test('royal flush pays 1000x on server, five guesses remain safe at maximum stake',()=>{

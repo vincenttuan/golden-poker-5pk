@@ -17,6 +17,24 @@
         "credits"
       ],
       ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com' && query.orderByChild === 'credits' && query.limitToLast != null && query.limitToLast > 0 && query.limitToLast <= 100"
+    },
+    "presence": {
+      "$uid": {
+        ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com' && (auth.uid === $uid || auth.token.email === 'vincenttuan@gmail.com')",
+        "$slot": {
+          ".write": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com' && auth.uid === $uid && $slot.matches(/^[0-7]$/) && newData.exists() && (!data.exists() || data.child('online').val() === false || data.child('session').val() === newData.child('session').val())",
+          ".validate": "newData.hasChildren(['session','online'])",
+          "session": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9-]{36}$/)"
+          },
+          "online": {
+            ".validate": "newData.isBoolean()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     }
   }
 }

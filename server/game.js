@@ -66,7 +66,7 @@ export function planAction(record,command,env){
     s=guess(s,c.payload.choice,env.card());
   }
   else {
-    if(s.lastDaily===taiwanDate(env.now))fail('already-claimed','今天已經領過 200 分。');
+    if(s.lastDaily===taiwanDate(env.now))fail('already-claimed','今天已經領過每日獎勵。');
     s=claimDaily(s,env.now);
   }
   if(!validSaved(s))fail('out-of-range','積分超過可處理範圍，請聯絡開發者。');

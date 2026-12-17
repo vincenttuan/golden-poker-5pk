@@ -39,7 +39,7 @@ export function shuffledDeck() {
   for(let i=51;i>0;i--){const j=randomInt(i+1);[deck[i],deck[j]]=[deck[j],deck[i]];}
   return deck;
 }
-export function freshState() {return {version:1,credits:1000,bet:10,phase:'ready',hand:[],deck:[],held:[false,false,false,false,false],win:0,result:null,rounds:0,doubles:0,doubleCard:null,doubleOutcome:null,lastDaily:''};}
+export function freshState() {return {version:1,credits:500,bet:10,phase:'ready',hand:[],deck:[],held:[false,false,false,false,false],win:0,result:null,rounds:0,doubles:0,doubleCard:null,doubleOutcome:null,lastDaily:''};}
 // Royal flush (1000x) and five doubles (32x) must remain safe integers.
 export const MAX_BET=Math.floor(Number.MAX_SAFE_INTEGER/32001);
 export function nextBet(s,requested=s.bet){return Math.min(requested,s.credits,MAX_BET);}
@@ -48,7 +48,7 @@ export function adjustBet(s,current,delta){
   return Math.min(s.credits,MAX_BET,Math.max(floor,current+delta));
 }
 export function taiwanDate(now=Date.now()){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));}
-export function claimDaily(s,now=Date.now()){const today=taiwanDate(now);return s.phase==='ready'&&s.lastDaily!==today?{...s,credits:s.credits+200,lastDaily:today}:s;}
+export function claimDaily(s,now=Date.now()){const today=taiwanDate(now);return s.phase==='ready'&&s.lastDaily!==today?{...s,credits:s.credits+150,lastDaily:today}:s;}
 export function normalizeState(s){return s?{...freshState(),...s,hand:s.hand||[],deck:s.deck||[],held:s.held||[false,false,false,false,false]}:null;}
 export function deal(s,deck=shuffledDeck(),requested=s.bet) {
   if(s.phase!=='ready'||s.credits<=0) return s;
