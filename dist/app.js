@@ -1,15 +1,15 @@
-import {createArcadeAuth} from './arcade-auth.js?v=2.5.0';
-import {setupAuthControls} from './auth-controls.js?v=2.5.0';
-import {isDeveloper,createPresence,watchPresence} from './presence.js?v=2.5.0';
-import {setupLeaderboard} from './leaderboard.js?v=2.5.0';
-import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.5.0';
-import {ArcadeSound} from './sound.js?v=2.5.0';
-import {cardMarkup} from './cards.js?v=2.5.0';
-import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.5.0';
+import {createArcadeAuth} from './arcade-auth.js?v=2.5.1';
+import {setupAuthControls} from './auth-controls.js?v=2.5.1';
+import {isDeveloper,createPresence,watchPresence} from './presence.js?v=2.5.1';
+import {setupLeaderboard} from './leaderboard.js?v=2.5.1';
+import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.5.1';
+import {ArcadeSound} from './sound.js?v=2.5.1';
+import {cardMarkup} from './cards.js?v=2.5.1';
+import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.5.1';
 
 const $=id=>document.getElementById(id);const renderedHTML=new Map();const html=(id,value)=>{if(renderedHTML.get(id)!==value){$(id).innerHTML=value;renderedHTML.set(id,value);}};const number=n=>n.toLocaleString('en-US');
 const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null,draftBet=null;
-let authPending=false;
+let authPending=false,reconnectPlayer=null,bootError=false;
 let rankAPI=null,rankDB=null,stopRanking=null,rankingPresence=null,playerPresence=null,rankingGeneration=0;
 const leaderboard=setupLeaderboard({document,onVisibility:()=>syncRanking()});
 function syncRanking(){
@@ -42,6 +42,7 @@ function message(){
   if(collectionPreview)return [collectionPreview.win>0?'得分轉入 CREDIT':'正在確認收分…',`收分速度 ×${collectionPreview.speed}・${collectionPreview.win>0?'得分減少，積分增加':'確認完成即可繼續遊戲'}`];
   if(!user)return ['Google 登入・開始遊戲','首次 500 分・每日可領 150 分'];
   if(!service)return ['正在讀取你的牌局','請稍候'];
+  if(!service.readyForPlay)return ['正在讀取雲端存檔','連線較慢時可按「重新連線」，不會重設積分'];
   if(service.enabled===false)return ['遊戲維護中','請稍後再試，積分與進度會保留'];
   if(service.pending&&!busy)return ['正在確認上次操作','請按「確認上次操作」，不會重複扣分'];
   if(!connected)return ['連線中斷・請稍候','恢復連線後可繼續原牌局'];
@@ -62,7 +63,7 @@ function renderMeters(){
   $('doubleStake').textContent=$('win').textContent;
 }
 function render(){
-  const live=Boolean(!authPending&&user&&service&&service.enabled!==false&&!service.pending&&connected&&!busy);const hold=live&&state.phase==='holding';
+  const live=Boolean(!authPending&&user&&service?.readyForPlay&&service.enabled!==false&&!service.pending&&connected&&!busy);const hold=live&&state.phase==='holding';
   renderMeters();$('bet').textContent=number(selectedBet());
   $('screen').classList.toggle('is-collecting',Boolean(collectionPreview?.win));
   for(const [key,rows]of [['payoutLeft',PAYTABLE.slice(0,5)],['payoutRight',PAYTABLE.slice(5)]]){html(key,rows.map(p=>`<div class="payout-row ${!busy&&state.result?.id===p.id?'active':''}"><span>${p.name}</span><strong>${number(p.multiplier)}<small>×</small></strong></div>`).join(''));}
@@ -81,7 +82,7 @@ function render(){
   $('collectButton').querySelector('strong').textContent=collectionPreview?'收分中':'收 分';
   $('smallButton').disabled=$('bigButton').disabled=!live||!['win','guess'].includes(state.phase)||state.doubles>=5;
   const claimed=state.lastDaily===taiwanDate();$('dailyButton').disabled=!live||state.phase!=='ready'||claimed;$('dailyButton').textContent=claimed?'今日已領':'每日領取 ＋150';
-  $('retryButton').hidden=!service?.pending||busy;$('retryButton').disabled=!connected;
+  $('retryButton').hidden=!bootError&&(!user||busy||(!service?.pending&&service?.readyForPlay&&connected));$('retryButton').disabled=busy||authPending;$('retryButton').textContent=service?.pending?'確認上次操作':'重新連線';
   $('logoutButton').hidden=!user;$('logoutButton').disabled=busy||authPending;$('syncLoginButton').disabled=busy||authPending;$('loginButton').hidden=Boolean(user);
   $('roundInfo').textContent=`局數 ${String(state.rounds).padStart(4,'0')}`;
   $('bottomHint').textContent=innerWidth<600?'點選不要的牌・上移即換掉':'按 1–5 選擇不要的牌・空白鍵開始';
@@ -140,7 +141,7 @@ async function execute(action,payload={}){
 function selectDiscard(i){if(authPending||busy||!user||!service||!connected||state.phase!=='holding')return;state=toggleHold(state,i);notification=null;void sound.unlock();sound.play(state.held[i]?'release':'hold');render();}
 function start(){if($('startButton').disabled)return;execute(state.phase==='holding'?'draw':'deal',state.phase==='holding'?{held:[...state.held]}:{bet:selectedBet()});}
 $('cards').addEventListener('click',e=>{const b=e.target.closest('[data-card]');if(b)selectDiscard(Number(b.dataset.card));});
-$('retryButton').onclick=()=>execute('retry');
+$('retryButton').onclick=()=>{if(bootError){location.reload();return;}if(service?.pending&&connected&&service.readyForPlay)void execute('retry');else if(user)void reconnectPlayer?.(user);};
 $('betDown').onclick=()=>changeBet(-10);$('betUp').onclick=()=>changeBet(10);
 $('startButton').onclick=start;$('collectButton').onclick=()=>execute('collect');$('smallButton').onclick=()=>execute('guess',{choice:'small'});$('bigButton').onclick=()=>execute('guess',{choice:'big'});$('dailyButton').onclick=()=>execute('daily');
 $('soundButton').onclick=async()=>{sound.enabled=!sound.enabled;await sound.unlock();sound.play('button');savePreferences();renderSound();};
@@ -156,33 +157,39 @@ document.addEventListener('visibilitychange',()=>{sound.syncMusic();syncRanking(
 renderSound();render();
 
 async function boot(){
-  const appSdk=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js');
-  const authAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js');
-  const databaseAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js');
-  const {ScriptGameService}=await import('./secure-service.js?v=2.5.0');
+  const [appSdk,authAPI,databaseAPI,{ScriptGameService}]=await Promise.all([
+    import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js'),
+    import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js'),
+    import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js'),
+    import('./secure-service.js?v=2.5.1')
+  ]);
   const arcade=await createArcadeAuth({appSdk,authSdk:authAPI,gameId:'golden-poker-5pk',migrateLegacyDefault:true});
   const {app,auth}=arcade,db=databaseAPI.getDatabase(app);rankAPI=databaseAPI;rankDB=db;
   databaseAPI.onValue(databaseAPI.ref(db,'.info/connected'),snapshot=>{connected=snapshot.val()===true;syncRanking();render();});
   const authControls=setupAuthControls({arcade,$,isBusy:()=>busy,userAgent:navigator.userAgent,errorMessage,notify,
     onPending:value=>{authPending=value;render();},beforeLogout:()=>{void playerPresence?.close();playerPresence=null;}
   });
-  authAPI.onAuthStateChanged(auth,async nextUser=>{
+  reconnectPlayer=async nextUser=>{
     const token=++animationId;void playerPresence?.close();playerPresence=null;collectionController?.abort();collectionController=null;collectionPreview=null;service?.dispose?.();unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();draftBet=null;busy=false;masked.clear();pendingState=null;notification=null;leaderboard.session(user?{uid:user.uid,developer:isDeveloper(user)}:null);syncRanking();render();
     authControls.onUser(user);
     if(!user){$('accountName').textContent='登入，接續你的遊戲';return;}
     playerPresence=createPresence(databaseAPI,db,user.uid);
     const currentService=new ScriptGameService(databaseAPI,db,user);
+    service=currentService;render();
     try{
-      const saved=await currentService.load();if(token!==animationId){currentService.dispose();return;}state=saved;service=currentService;render();
+      const saved=await currentService.load();if(token!==animationId){currentService.dispose();return;}state=saved;service=currentService;notification=null;render();
       unsubscribe=service.subscribe(newState=>{if(busy){pendingState=newState;return;}if(newState.revision>state.revision){state=newState;draftBet=null;notification=null;}render();},error=>notify('讀取存檔失敗',errorMessage(error)));
     }catch(error){
       if(token!==animationId){currentService.dispose();return;}
       // Initialization may have committed despite a lost HTTP response. Keep the
       // subscription and original pending ID so the recovery button works here too.
-      service=currentService;state=currentService.latest||{...freshState(),revision:0};
-      unsubscribe=service.subscribe(newState=>{if(busy){pendingState=newState;return;}if(newState.revision>=state.revision){state=newState;draftBet=null;notification=null;}render();});
+      service=currentService;state=currentService.latest||freshState();
+      unsubscribe=service.subscribe(newState=>{if(busy){pendingState=newState;return;}if(!Number.isSafeInteger(state.revision)||newState.revision>state.revision){state=newState;draftBet=null;}if(service.readyForPlay)notification=null;render();});
       notify('無法載入遊戲',errorMessage(error)+' 可確認上次操作或重新整理。');
     }
-  });
+  };
+  authAPI.onAuthStateChanged(auth,reconnectPlayer);
+  window.addEventListener('online',()=>{if(user&&!busy&&(!service?.readyForPlay||!connected))void reconnectPlayer(user);});
 }
-boot().catch(error=>{$('accountName').textContent='連線未完成';notify('遊戲連線失敗',`${errorMessage(error)} 請重新整理。`);});
+const bootTimer=setTimeout(()=>{bootError=true;notify('連線較慢','可按「重新連線」；連線恢復後會自動繼續。');},10000);
+boot().then(()=>{clearTimeout(bootTimer);bootError=false;render();}).catch(error=>{clearTimeout(bootTimer);bootError=true;$('accountName').textContent='連線未完成';notify('遊戲連線失敗',`${errorMessage(error)} 可按「重新連線」。`);});

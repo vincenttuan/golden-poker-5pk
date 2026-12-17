@@ -9,8 +9,9 @@ export function setupAuthControls({arcade,$,isBusy,onPending,notify,errorMessage
     const sessions=arcade.sessions(),primary=arcade.auth.currentUser;
     const subject=primary?.providerData?.find(p=>p.providerId==='google.com')?.uid;
     const ready=Boolean(subject)&&sessions.every(s=>s.googleSubject===subject);
+    const loading=sessions.some(s=>s.loading),failed=sessions.some(s=>s.errorCode);
     $('syncLoginButton').hidden=!primary||ready;
-    $('arcadeAuthStatus').textContent=primary?(ready?'三款遊戲已登入，可直接切換':'目前已登入 5PK；按「同步三款登入」完成其他遊戲登入。'):'Google 登入後可同步三款遊戲；積分各自保存。';
+    $('arcadeAuthStatus').textContent=primary?(ready?'三款遊戲已登入，可直接切換':loading?'5PK 已登入；正在確認其他遊戲登入，可先玩本遊戲。':failed?'5PK 已登入；其他遊戲連線未完成，可按「同步三款登入」重試。':'目前已登入 5PK；按「同步三款登入」完成其他遊戲登入。'):'Google 登入後可同步三款遊戲；積分各自保存。';
   };
   const login=()=>{
     if(pending||isBusy())return;
