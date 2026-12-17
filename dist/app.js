@@ -1,11 +1,11 @@
-import {createArcadeAuth} from './arcade-auth.js?v=2.4.1';
-import {setupAuthControls} from './auth-controls.js?v=2.4.1';
-import {isDeveloper,createPresence,watchPresence} from './presence.js?v=2.4.1';
-import {setupLeaderboard} from './leaderboard.js?v=2.4.1';
-import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.4.1';
-import {ArcadeSound} from './sound.js?v=2.4.1';
-import {cardMarkup} from './cards.js?v=2.4.1';
-import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.4.1';
+import {createArcadeAuth} from './arcade-auth.js?v=2.4.2';
+import {setupAuthControls} from './auth-controls.js?v=2.4.2';
+import {isDeveloper,createPresence,watchPresence} from './presence.js?v=2.4.2';
+import {setupLeaderboard} from './leaderboard.js?v=2.4.2';
+import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.4.2';
+import {ArcadeSound} from './sound.js?v=2.4.2';
+import {cardMarkup} from './cards.js?v=2.4.2';
+import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.4.2';
 
 const $=id=>document.getElementById(id);const renderedHTML=new Map();const html=(id,value)=>{if(renderedHTML.get(id)!==value){$(id).innerHTML=value;renderedHTML.set(id,value);}};const number=n=>n.toLocaleString('en-US');
 const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null,draftBet=null;
@@ -159,7 +159,7 @@ async function boot(){
   const appSdk=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js');
   const authAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js');
   const databaseAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js');
-  const {ScriptGameService}=await import('./secure-service.js?v=2.4.1');
+  const {ScriptGameService}=await import('./secure-service.js?v=2.4.2');
   const arcade=await createArcadeAuth({appSdk,authSdk:authAPI,gameId:'golden-poker-5pk',migrateLegacyDefault:true});
   const {app,auth}=arcade,db=databaseAPI.getDatabase(app);rankAPI=databaseAPI;rankDB=db;
   databaseAPI.onValue(databaseAPI.ref(db,'.info/connected'),snapshot=>{connected=snapshot.val()===true;syncRanking();render();});

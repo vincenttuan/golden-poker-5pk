@@ -117,3 +117,7 @@ npx -y firebase-tools@latest deploy --only auth,database --project golden-5pk-vi
 ### 共用 Google 授權修正（v2.4.1）
 
 三款遊戲統一從小瑪莉的 Google OAuth 入口開啟帳號視窗，再各自登入原 Firebase 專案。模組回傳目前遊戲的 Firebase user，5PK 後端仍驗證自己的 project audience 與 UID；積分、資料庫權限及遊戲規則未變動。
+
+### LINE 外部瀏覽器（v2.4.2）
+
+LINE 內直接開啟不帶參數的遊戲網址，會在 Firebase 初始化前自動嘗試開外部 Chrome（Android intent／iOS Chrome scheme），1.5 秒後若未曾離開前景，再請 LINE 以 openExternalBrowser=1 開啟外部瀏覽器。帶此標記返回 LINE 時不再自動跳轉，也不啟動 Google OAuth。保留用 Chrome／預設瀏覽器開啟及複製網址按鈕；外部瀏覽器則照常登入。實際自動跳轉受 LINE 與手機設定限制，被阻擋時需手動點按。
