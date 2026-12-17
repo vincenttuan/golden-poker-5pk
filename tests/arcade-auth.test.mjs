@@ -47,6 +47,14 @@ test('UI stays open after primary login until all games complete and blocks dupl
  u.arcade.auth.currentUser=user('5');u.controls.onUser(u.arcade.auth.currentUser);assert.equal(u.$('loginDialog').open,true);
  u.finish();await promise;assert.equal(u.$('loginDialog').open,false);assert.equal(u.$('welcomeLogin').disabled,false);
 });
+test('direct entry waits for auth, signed-out users see dialog without popup, existing users do not',()=>{
+ const u=ui();assert.equal(u.$('loginDialog').open,false);assert.equal(u.calls,0);
+ u.controls.onUser(null);assert.equal(u.$('loginDialog').open,true);assert.equal(u.calls,0);
+ u.arcade.auth.currentUser=user('5');u.controls.onUser(u.arcade.auth.currentUser);assert.equal(u.$('loginDialog').open,false);
+ const existing=ui();existing.arcade.auth.currentUser=user('5');existing.controls.onUser(existing.arcade.auth.currentUser);
+ assert.equal(existing.$('loginDialog').open,false);assert.equal(existing.calls,0);
+ u.arcade.auth.currentUser=null;u.controls.onUser(null);assert.equal(u.$('loginDialog').open,true);assert.equal(u.calls,0);
+});
 test('UI preserves partial failure message and allows retry for already signed-in player',async()=>{
  const u=ui();const promise=u.$('welcomeLogin').onclick();u.arcade.auth.currentUser=user('5');u.controls.onUser(u.arcade.auth.currentUser);
  u.reject();await promise;assert.equal(u.$('loginDialog').open,true);assert.match(u.$('loginStatus').textContent,/7PK 尚未完成/);
