@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-Hant">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#10100e"><meta name="description" content="重溫台灣街機五張金撲克。經典保牌換牌、CRT 畫面與復古電子音效，免費遊戲積分。"><title>金撲克 5PK · 經典街機</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23120f17'/%3E%3Ctext x='32' y='49' font-size='52' text-anchor='middle' fill='%23f2ce64'%3E♠%3C/text%3E%3C/svg%3E"><link rel="stylesheet" href="style.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#10100e"><meta name="description" content="重溫台灣街機五張金撲克。經典保牌換牌、CRT 畫面與復古電子音效，免費遊戲積分。"><title>金撲克 5PK · 經典街機</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23120f17'/%3E%3Ctext x='32' y='49' font-size='52' text-anchor='middle' fill='%23f2ce64'%3E♠%3C/text%3E%3C/svg%3E"><link rel="stylesheet" href="style.css?v=2.0.1"></head>
 <body>
 <main class="arcade">
   <header class="topbar"><div class="brand"><span class="brand-spade">♠</span><span>經典遊藝場<small>THE ARCADE COLLECTION</small></span></div><div class="toolbar"><button id="soundButton" aria-pressed="true" title="開啟或關閉音效">♪ <span>音效 開</span></button><button id="crtButton" aria-pressed="true">▤ <span>映像管</span></button><button id="helpButton">? <span>玩法</span></button><button id="fullscreenButton" aria-label="切換全螢幕" title="全螢幕">⛶</button></div></header>
@@ -20,5 +20,5 @@
   </section><footer class="page-footer"><span>熟悉的按鍵聲，再玩一局的時光。</span><span id="saveStatus">進度儲存於此瀏覽器</span></footer>
 </main>
 <dialog id="helpDialog"><div class="dialog-top"><span>遊 戲 說 明</span><button id="closeHelp" aria-label="關閉說明">✕</button></div><div class="dialog-body"><h2>五張牌，一次換牌。</h2><ol><li><b>押注、開始：</b>每注 10 分，最多 50 分；發牌時扣除押分。</li><li><b>選擇保牌：</b>點牌面或「保一～保五」，留下想要的牌。</li><li><b>換牌一次：</b>未保留的牌會換掉；也可以全部保留或全部換掉。</li><li><b>領取得分：</b>依最後的最高牌型計分，按「收分」加入積分。</li></ol><h3>比倍玩法</h3><p>中獎後可選比倍。小為 A、2～6；大為 8～K；排除四張 7。猜中將本次得分加倍，猜錯本次得分歸零。每局最多 5 次，尚未猜牌時仍可收分。</p><h3>這一版的規則</h3><p>52 張牌、沒有鬼牌；J、Q、K、A 一對起獎。A 可組 A2345 或 10JQKA，不能跨接 KA234。得分為押分乘畫面倍率，不另退押分。</p><p>「投幣」免費增加 100 遊戲分。進度只記錄在目前瀏覽器。此為復古風格重現，倍率與合成音效不是特定原機的原版資料。</p><div class="settings"><label for="volume">音效音量</label><input id="volume" type="range" min="0" max="100" value="32"><output id="volumeValue">32%</output><button id="testSound">試聽得分音</button></div><p class="shortcut">鍵盤：1–5 保牌 · Space 開始／換牌 · B 押注 · C 收分 · D 比倍 · ← 小 · → 大 · I 投幣 · M 音效</p></div></dialog>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2.0.1"></script>
 </body></html>
