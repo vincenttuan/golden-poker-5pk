@@ -24,3 +24,5 @@
 
 /* Same competition ranking and personal highlight as Small Mary. */
 .leaderboard-scroll{max-height:55vh;overflow:auto}.leaderboard-table{width:100%;border-collapse:collapse;font-size:14px}.leaderboard-table th,.leaderboard-table td{padding:10px 8px;border-bottom:1px solid #ffffff18;text-align:left}.leaderboard-table th{color:#e8ca79;position:sticky;top:0;background:#19191e}.leaderboard-table th:last-child,.leaderboard-table td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.leaderboard-table .is-me{background:#d5ac3320;color:#f7d97d}.leaderboard-player{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}.leaderboard-player img{border-radius:50%;flex:none}.leaderboard-note{font-size:12px;color:#a6a6ae}.toolbar{flex-wrap:wrap}@media(max-width:600px){.topbar{flex-wrap:wrap;gap:12px}.toolbar{justify-content:flex-end;margin-left:auto}.leaderboard-table th,.leaderboard-table td{padding:9px 5px}}
+
+.brand .version-badge{flex:none;white-space:nowrap;margin:0 0 0 4px;padding:5px 7px;border:1px solid #746338;border-radius:5px;background:#302b1c;color:#f5d879;font:700 12px var(--mono);letter-spacing:.5px}
