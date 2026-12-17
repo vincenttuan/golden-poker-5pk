@@ -9,7 +9,7 @@ Firebase 專案固定 `golden-5pk-vincenttuan`；Apps Script 專案為「金撲�
 5. GET /exec 應回傳 service golden-5pk-secure-game/version 2。未開啟 GAME_ENABLED 時 POST 必須回傳 maintenance。未登入、錯誤 token、額外欄位及非法保牌必須拒絕。
 6. 部署規則：`npx firebase-tools deploy --only database --project golden-5pk-vincenttuan --non-interactive`。這一步立即關閉舊版前端寫入與私牌讀取。
 7. 將新版推送 GitHub main，等待 Pages workflow 成功。不得把舊前端存檔服務重新開放。
-8. 執行 enableBackend；它將 Apps Script 自有 Web App URL 寫入 serviceStatus，才開放前端操作。確認 URL 是 /exec 且無 /u/1/，如需調整僅由管理端寫入正確部署 URL。
+8. 將部署視窗的 /exec URL 記入 deployment.json，再以 `node scripts/configure-backend.cjs` 設定 serviceStatus/apiUrl，執行 enableBackend 開放前端操作。啟用函式會拒絕 /dev URL；不可使用編輯器的 getService().getUrl() 當作正式網址。
 9. 驗證正式 HTTP 拒絕未授權請求、Firebase 禁止直接讀私牌／寫分。以 Google 登入遊玩，檢查分數、同日領取、重新整理及多分頁同步；記錄實際觀察與未測項目於 deployment.json。
 
 本機規則模擬器：

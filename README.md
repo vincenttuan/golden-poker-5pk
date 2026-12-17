@@ -42,7 +42,7 @@
 
 ## 安全版本切換
 
-安全版程式已完成，正式啟用狀態以 `apps-script/deployment.json` 為準。後端計算牌組、輸贏、積分及每日日期；UI 只送動作與保牌選擇。網站維持 GitHub Pages，Google 登入維持 Firebase。
+安全版已於 2026-12-17 正式上線，驗證紀錄見 `apps-script/deployment.json`。後端計算牌組、輸贏、積分及每日日期；UI 只送動作與保牌選擇。網站維持 GitHub Pages，Google 登入維持 Firebase。
 
 既有試玩分數保留並標示未驗證來源；未完成的舊發牌退 10 分，待收獎分自動收分，避免沿用已暴露的牌組。沒有付費、現金或獎品兌換功能。
 
