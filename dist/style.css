@@ -28,3 +28,5 @@
 .brand .version-badge{flex:none;white-space:nowrap;margin:0 0 0 4px;padding:5px 7px;border:1px solid #746338;border-radius:5px;background:#302b1c;color:#f5d879;font:700 12px var(--mono);letter-spacing:.5px}
 
 .leaderboard-presence{display:block;margin-top:3px;font-size:11px;color:#9a9b94}.leaderboard-presence.is-online{color:#8ed99d}
+
+.lobby-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin-bottom:8px;font-size:12px;color:#c9bd9b}.lobby-bar a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border:1px solid #b99b5b;border-radius:6px;color:#ffe5a3;text-decoration:none}.lobby-bar a:focus-visible{outline:3px solid #2788ff;outline-offset:2px}.lobby-bar span{flex:1;min-width:170px}

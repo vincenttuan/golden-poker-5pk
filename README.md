@@ -107,3 +107,9 @@ npx -y firebase-tools@latest deploy --only auth,database --project golden-5pk-vi
 與小瑪莉使用相同開發者身份：已驗證 Google 帳號 vincenttuan@gmail.com。只有該帳號能在排行榜查看其他玩家的「在線／離線」，一般玩家無法讀取他人狀態。背景分頁仍視為在線；關閉／斷線由 Firebase onDisconnect 標記離線，斷線偵測可能稍有延遲。
 
 每個分頁使用不同連線 ID，先註冊斷線清除才寫入；每帳號最多 8 個固定連線槽（連線 ID 與布林狀態），不能寫積分或冒用其他 UID。開發者僅在排行榜開啟、連線且頁面可見時訂閱畫面最多 100 位玩家，關閉立即解除；不讀全體玩家、不輪詢、不為每次出牌增加請求。在線狀態只是連線提示，不用於計分或作弊判定。
+
+## 大廳共用登入（v2.4.0）
+
+上方大廳連結與三款遊戲使用同分頁切換。一次 Google popup 透過 `dist/arcade-auth.js` 在三個原有 Firebase 專案各自登入，Google access token 僅用於記憶體中的同步，不經 URL、日誌或自訂儲存；Firebase SDK 以 browserLocalPersistence 保存各專案登入。5PK app name 為 `golden-poker-5pk`，舊 default session 以同專案 updateCurrentUser 複製後清除舊 slot，保留 UID、積分與牌局。已登入舊版的玩家需按「同步三款登入」一次串接其他遊戲。
+
+同步完成才關閉登入視窗，部分失敗顯示具體錯誤並可重試；「三款一起登出」清除三款共用登入。各遊戲資料與後端驗證仍獨立，登入同步不代表積分互通。共用來源由 arcade-lobby 專案維護，本 repo 發布自己的模組副本。

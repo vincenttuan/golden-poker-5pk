@@ -1,12 +1,15 @@
-import {isDeveloper,createPresence,watchPresence} from './presence.js?v=2.3.2';
-import {setupLeaderboard} from './leaderboard.js?v=2.3.2';
-import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.3.2';
-import {ArcadeSound} from './sound.js?v=2.3.2';
-import {cardMarkup} from './cards.js?v=2.3.2';
-import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.3.2';
+import {createArcadeAuth} from './arcade-auth.js?v=2.4.0';
+import {setupAuthControls} from './auth-controls.js?v=2.4.0';
+import {isDeveloper,createPresence,watchPresence} from './presence.js?v=2.4.0';
+import {setupLeaderboard} from './leaderboard.js?v=2.4.0';
+import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.4.0';
+import {ArcadeSound} from './sound.js?v=2.4.0';
+import {cardMarkup} from './cards.js?v=2.4.0';
+import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.4.0';
 
 const $=id=>document.getElementById(id);const renderedHTML=new Map();const html=(id,value)=>{if(renderedHTML.get(id)!==value){$(id).innerHTML=value;renderedHTML.set(id,value);}};const number=n=>n.toLocaleString('en-US');
 const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null,draftBet=null;
+let authPending=false;
 let rankAPI=null,rankDB=null,stopRanking=null,rankingPresence=null,playerPresence=null,rankingGeneration=0;
 const leaderboard=setupLeaderboard({document,onVisibility:()=>syncRanking()});
 function syncRanking(){
@@ -22,7 +25,7 @@ let collectionPreview=null,collectionController=null;
 let preferences={};try{preferences=JSON.parse(localStorage.getItem('5pk-preferences')||'{}');}catch{}
 sound.enabled=preferences.sound!==false;sound.musicEnabled=preferences.music??sound.enabled;sound.volume=typeof preferences.volume==='number'?Math.max(0,Math.min(1,preferences.volume)):.32;
 if(preferences.crt===false)$('screen').classList.remove('crt');
-const account=document.createElement('div');account.className='account-bar';account.innerHTML='<span class="account-name" id="accountName">正在連接遊戲…</span><div class="account-buttons"><button id="retryButton" hidden>確認上次操作</button><button id="dailyButton" disabled>每日領取 ＋150</button><button id="loginButton" disabled>Google 登入</button><button id="logoutButton" hidden>登出</button></div>';
+const account=document.createElement('div');account.className='account-bar';account.innerHTML='<span class="account-name" id="accountName">正在連接遊戲…</span><div class="account-buttons"><button id="retryButton" hidden>確認上次操作</button><button id="dailyButton" disabled>每日領取 ＋150</button><button id="loginButton" disabled>Google 登入</button><button id="syncLoginButton" hidden>同步三款登入</button><button id="logoutButton" hidden>三款一起登出</button></div>';
 document.querySelector('.marquee').after(account);
 $('coinButton').remove();document.querySelector('.cabinet-footer>span:first-child').innerHTML='<i></i> 押分可調・虛擬積分';
 document.querySelector('.screen-top>span:last-child').innerHTML='押分 <b>＋10／－10</b>';
@@ -59,7 +62,7 @@ function renderMeters(){
   $('doubleStake').textContent=$('win').textContent;
 }
 function render(){
-  const live=Boolean(user&&service&&service.enabled!==false&&!service.pending&&connected&&!busy);const hold=live&&state.phase==='holding';
+  const live=Boolean(!authPending&&user&&service&&service.enabled!==false&&!service.pending&&connected&&!busy);const hold=live&&state.phase==='holding';
   renderMeters();$('bet').textContent=number(selectedBet());
   $('screen').classList.toggle('is-collecting',Boolean(collectionPreview?.win));
   for(const [key,rows]of [['payoutLeft',PAYTABLE.slice(0,5)],['payoutRight',PAYTABLE.slice(5)]]){html(key,rows.map(p=>`<div class="payout-row ${!busy&&state.result?.id===p.id?'active':''}"><span>${p.name}</span><strong>${number(p.multiplier)}<small>×</small></strong></div>`).join(''));}
@@ -79,7 +82,7 @@ function render(){
   $('smallButton').disabled=$('bigButton').disabled=!live||!['win','guess'].includes(state.phase)||state.doubles>=5;
   const claimed=state.lastDaily===taiwanDate();$('dailyButton').disabled=!live||state.phase!=='ready'||claimed;$('dailyButton').textContent=claimed?'今日已領':'每日領取 ＋150';
   $('retryButton').hidden=!service?.pending||busy;$('retryButton').disabled=!connected;
-  $('logoutButton').hidden=!user;$('logoutButton').disabled=busy;$('loginButton').hidden=Boolean(user);
+  $('logoutButton').hidden=!user;$('logoutButton').disabled=busy||authPending;$('syncLoginButton').disabled=busy||authPending;$('loginButton').hidden=Boolean(user);
   $('roundInfo').textContent=`局數 ${String(state.rounds).padStart(4,'0')}`;
   $('bottomHint').textContent=innerWidth<600?'點選不要的牌・上移即換掉':'按 1–5 選擇不要的牌・空白鍵開始';
   if(user)$('accountName').textContent=user.displayName||'玩家';
@@ -89,7 +92,7 @@ function notify(title,subtitle=''){notification=[title,subtitle];render();}
 function errorMessage(error){const code=error?.code||'';if(code.includes('popup-closed'))return '登入視窗已關閉，請再按 Google 登入。';if(code.includes('popup-blocked'))return '請允許瀏覽器開啟登入視窗。';if(code.includes('unauthorized-domain'))return '登入網域尚未授權，請聯絡開發者。';if(code.includes('network'))return '網路連線異常，請稍後重試。';if(code.includes('permission'))return '無法存取遊戲資料，請重新登入。';return error?.message||'操作未完成，請稍後重試。';}
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,reduced?0:ms));
 async function execute(action,payload={}){
-  if(busy||!service||!connected)return;
+  if(authPending||busy||!service||!connected)return;
   if(service.pending){action=service.pending.action;payload=service.pending.payload;}
   const old=state;const token=++animationId;busy=true;notification=null;
   const collecting=action==='collect'&&old.win>0;
@@ -134,7 +137,7 @@ async function execute(action,payload={}){
   }catch(error){if(token!==animationId)return;collectionPreview=null;collectionController=null;busy=false;masked.clear();notify('操作未完成',errorMessage(error));}
   finally{if(token===animationId)$('screen').classList.remove('is-processing');if(token===animationId&&pendingState){if(pendingState.revision>state.revision){state=pendingState;draftBet=null;}pendingState=null;render();}}
 }
-function selectDiscard(i){if(busy||!user||!service||!connected||state.phase!=='holding')return;state=toggleHold(state,i);notification=null;void sound.unlock();sound.play(state.held[i]?'release':'hold');render();}
+function selectDiscard(i){if(authPending||busy||!user||!service||!connected||state.phase!=='holding')return;state=toggleHold(state,i);notification=null;void sound.unlock();sound.play(state.held[i]?'release':'hold');render();}
 function start(){if($('startButton').disabled)return;execute(state.phase==='holding'?'draw':'deal',state.phase==='holding'?{held:[...state.held]}:{bet:selectedBet()});}
 $('cards').addEventListener('click',e=>{const b=e.target.closest('[data-card]');if(b)selectDiscard(Number(b.dataset.card));});
 $('retryButton').onclick=()=>execute('retry');
@@ -153,31 +156,20 @@ document.addEventListener('visibilitychange',()=>{sound.syncMusic();syncRanking(
 renderSound();render();
 
 async function boot(){
-  const {initializeApp}=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js');
+  const appSdk=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js');
   const authAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js');
   const databaseAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js');
-  const {firebaseConfig}=await import('./firebase-config.js');const {ScriptGameService}=await import('./secure-service.js?v=2.3.2');
-  const app=initializeApp(firebaseConfig),auth=authAPI.getAuth(app),db=databaseAPI.getDatabase(app);auth.languageCode='zh-TW';rankAPI=databaseAPI;rankDB=db;
+  const {ScriptGameService}=await import('./secure-service.js?v=2.4.0');
+  const arcade=await createArcadeAuth({appSdk,authSdk:authAPI,gameId:'golden-poker-5pk',migrateLegacyDefault:true});
+  const {app,auth}=arcade,db=databaseAPI.getDatabase(app);rankAPI=databaseAPI;rankDB=db;
   databaseAPI.onValue(databaseAPI.ref(db,'.info/connected'),snapshot=>{connected=snapshot.val()===true;syncRanking();render();});
-  $('loginButton').disabled=false;$('welcomeLogin').disabled=false;$('accountName').textContent='登入，接續你的遊戲';
-  let loginPending=false;
-  const showLogin=()=>{if(!$('loginDialog').open)$('loginDialog').showModal();};
-  const login=()=>{
-    if(loginPending||auth.currentUser)return;
-    showLogin();
-    if(/Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent)){$('loginStatus').textContent='請在右上角選單選擇「以外部瀏覽器開啟」，再用 Chrome 或 Safari 登入。';return;}
-    const provider=new authAPI.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
-    // Popup must originate directly in this click event, before any awaited work.
-    loginPending=true;$('loginButton').disabled=$('welcomeLogin').disabled=true;$('welcomeLogin').textContent='正在登入…';$('loginStatus').textContent='請在 Google 視窗中選擇帳號。';notification=null;
-    authAPI.signInWithPopup(auth,provider).catch(error=>{$('loginStatus').textContent=errorMessage(error);}).finally(()=>{loginPending=false;$('loginButton').disabled=$('welcomeLogin').disabled=false;$('welcomeLogin').textContent='Google 登入';});
-  };
-  $('loginButton').onclick=()=>{showLogin();};$('welcomeLogin').onclick=login;
-  $('laterLogin').onclick=()=>{$('loginDialog').close();};
-  $('logoutButton').onclick=async()=>{if(busy)return;void playerPresence?.close();playerPresence=null;await authAPI.signOut(auth);};
+  const authControls=setupAuthControls({arcade,$,isBusy:()=>busy,userAgent:navigator.userAgent,errorMessage,notify,
+    onPending:value=>{authPending=value;render();},beforeLogout:()=>{void playerPresence?.close();playerPresence=null;}
+  });
   authAPI.onAuthStateChanged(auth,async nextUser=>{
     const token=++animationId;void playerPresence?.close();playerPresence=null;collectionController?.abort();collectionController=null;collectionPreview=null;service?.dispose?.();unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();draftBet=null;busy=false;masked.clear();pendingState=null;notification=null;leaderboard.session(user?{uid:user.uid,developer:isDeveloper(user)}:null);syncRanking();render();
-    if(!user){$('accountName').textContent='登入，接續你的遊戲';$('loginStatus').textContent='按下 Google 登入即可開始，遊戲進度會自動儲存。';showLogin();return;}
-    if($('loginDialog').open)$('loginDialog').close();
+    authControls.onUser(user);
+    if(!user){$('accountName').textContent='登入，接續你的遊戲';return;}
     playerPresence=createPresence(databaseAPI,db,user.uid);
     const currentService=new ScriptGameService(databaseAPI,db,user);
     try{
