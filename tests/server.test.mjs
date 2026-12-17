@@ -23,10 +23,10 @@ test('client cannot set balance, random cards, uid, clock, or prototype keys',()
 test('phase checks reject repeat payout and double above five',()=>{
   let r=apply(initializeRecord(null,env.now),cmd('deal'));
   assert.throws(()=>apply(r,cmd('deal',1)),{code:'failed-precondition'});
-  r=apply(r,cmd('draw',1,{held:Array(5).fill(true)}));assert.equal(r.game.win,500);
+  r=apply(r,cmd('draw',1,{held:Array(5).fill(true)}));assert.equal(r.game.win,1000);
   for(let i=0;i<5;i++){r=apply(r,cmd('double',r.revision));r=apply(r,cmd('guess',r.revision,{choice:'big'}));}
   assert.throws(()=>apply(r,cmd('double',r.revision)),{code:'failed-precondition'});
-  r=apply(r,cmd('collect',r.revision));assert.equal(r.game.credits,16990);
+  r=apply(r,cmd('collect',r.revision));assert.equal(r.game.credits,32990);
   assert.throws(()=>apply(r,cmd('collect',r.revision)),{code:'failed-precondition'});
 });
 test('receipt size stays bounded; evicted requests cannot debit again',()=>{

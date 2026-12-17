@@ -8,7 +8,7 @@ http.createServer(async(req,res)=>{try{
     const amount=Math.max(1,Math.min(1e6,Number(url.searchParams.get('amount'))||1000));
     const lag=Math.max(0,Math.min(10000,Number(url.searchParams.get('lag'))||0));
     const reject=url.searchParams.get('reject')==='1';
-    const source=`import {LocalPreviewService as Base} from '/game-service.js';export class LocalPreviewService extends Base{constructor(){super();this.state={...this.state,phase:'win',hand:[8,9,10,11,12],win:${amount},result:{id:'royal',name:'動畫測試',multiplier:250}};}async execute(action,payload,revision){await new Promise(r=>setTimeout(r,${lag}));if(${reject})throw new Error('測試：收分未確認，分數未變更');return super.execute(action,payload,revision);}}`;
+    const source=`import {LocalPreviewService as Base} from '/game-service.js';export class LocalPreviewService extends Base{constructor(){super();this.state={...this.state,phase:'win',hand:[8,9,10,11,12],win:${amount},result:{id:'royal',name:'動畫測試',multiplier:1000}};}async execute(action,payload,revision){await new Promise(r=>setTimeout(r,${lag}));if(${reject})throw new Error('測試：收分未確認，分數未變更');return super.execute(action,payload,revision);}}`;
     res.writeHead(200,{'Content-Type':types['.js'],'Cache-Control':'no-store'}).end(source);return;
   }
   const collection=name==='/__collection',preview=name==='/__preview'||collection;

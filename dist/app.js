@@ -1,7 +1,7 @@
-import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.2.0';
-import {ArcadeSound} from './sound.js?v=2.2.0';
-import {cardMarkup} from './cards.js?v=2.2.0';
-import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.2.0';
+import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.2.1';
+import {ArcadeSound} from './sound.js?v=2.2.1';
+import {cardMarkup} from './cards.js?v=2.2.1';
+import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.2.1';
 
 const $=id=>document.getElementById(id);const renderedHTML=new Map();const html=(id,value)=>{if(renderedHTML.get(id)!==value){$(id).innerHTML=value;renderedHTML.set(id,value);}};const number=n=>n.toLocaleString('en-US');
 const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null,draftBet=null;
@@ -140,12 +140,12 @@ renderSound();render();
 
 async function boot(){
   if(document.documentElement.dataset.localPreview==='true'){
-    const {LocalPreviewService}=await import('./game-service.js?v=2.2.0');service=new LocalPreviewService();state=await service.load();user={displayName:'本機預覽・不連接帳號'};connected=true;$('logoutButton').hidden=true;render();return;
+    const {LocalPreviewService}=await import('./game-service.js?v=2.2.1');service=new LocalPreviewService();state=await service.load();user={displayName:'本機預覽・不連接帳號'};connected=true;$('logoutButton').hidden=true;render();return;
   }
   const {initializeApp}=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js');
   const authAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js');
   const databaseAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js');
-  const {firebaseConfig}=await import('./firebase-config.js');const {ScriptGameService}=await import('./secure-service.js?v=2.2.0');
+  const {firebaseConfig}=await import('./firebase-config.js');const {ScriptGameService}=await import('./secure-service.js?v=2.2.1');
   const app=initializeApp(firebaseConfig),auth=authAPI.getAuth(app),db=databaseAPI.getDatabase(app);auth.languageCode='zh-TW';
   databaseAPI.onValue(databaseAPI.ref(db,'.info/connected'),snapshot=>{connected=snapshot.val()===true;render();});
   $('loginButton').disabled=false;$('welcomeLogin').disabled=false;$('accountName').textContent='登入，接續你的遊戲';

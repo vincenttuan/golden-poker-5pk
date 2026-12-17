@@ -1,14 +1,14 @@
 // Generated; edit server sources, then run node scripts/build-apps-script.mjs
 const PAYTABLE = [
-  {id:'royal', name:'同花大順', en:'ROYAL FLUSH', multiplier:250},
-  {id:'straightFlush', name:'同花順', en:'STRAIGHT FLUSH', multiplier:50},
-  {id:'four', name:'四條', en:'FOUR OF A KIND', multiplier:25},
-  {id:'fullHouse', name:'葫蘆', en:'FULL HOUSE', multiplier:9},
-  {id:'flush', name:'同花', en:'FLUSH', multiplier:6},
-  {id:'straight', name:'順子', en:'STRAIGHT', multiplier:4},
+  {id:'royal', name:'同花大順', en:'ROYAL FLUSH', multiplier:1000},
+  {id:'straightFlush', name:'同花順', en:'STRAIGHT FLUSH', multiplier:100},
+  {id:'four', name:'四條', en:'FOUR OF A KIND', multiplier:40},
+  {id:'fullHouse', name:'葫蘆', en:'FULL HOUSE', multiplier:10},
+  {id:'flush', name:'同花', en:'FLUSH', multiplier:7},
+  {id:'straight', name:'順子', en:'STRAIGHT', multiplier:5},
   {id:'three', name:'三條', en:'THREE OF A KIND', multiplier:3},
   {id:'twoPair', name:'兩對', en:'TWO PAIRS', multiplier:2},
-  {id:'highPair', name:'J 以上一對', en:'JACKS OR BETTER', multiplier:1}
+  {id:'highPair', name:'大一對', en:'JACKS OR BETTER', multiplier:1}
 ];
 function evaluate(hand) {
   if (hand.length!==5 || new Set(hand).size!==5 || hand.some(c=>!Number.isInteger(c)||c<0||c>51)) throw new Error('Invalid hand');
@@ -40,8 +40,8 @@ function shuffledDeck() {
   return deck;
 }
 function freshState() {return {version:1,credits:1000,bet:10,phase:'ready',hand:[],deck:[],held:[false,false,false,false,false],win:0,result:null,rounds:0,doubles:0,doubleCard:null,doubleOutcome:null,lastDaily:''};}
-// Royal flush (250x) and five doubles (32x) must remain safe integers.
-const MAX_BET=Math.floor(Number.MAX_SAFE_INTEGER/8001);
+// Royal flush (1000x) and five doubles (32x) must remain safe integers.
+const MAX_BET=Math.floor(Number.MAX_SAFE_INTEGER/32001);
 function nextBet(s,requested=s.bet){return Math.min(requested,s.credits,MAX_BET);}
 function adjustBet(s,current,delta){
   const floor=Math.min(10,s.bet,s.credits);
@@ -259,5 +259,9 @@ function verifyBackendRuntime(){
   const won={...next,game:{...next.game,phase:'win',win:20}};
   const guessed=planAction(won,{action:'guess',payload:{choice:'big'},revision:1,requestId:'r-'+Utilities.getUuid()},{now:now+1000,card:()=>6}).record;
   if(guessed.game.win!==40||guessed.game.doubles!==1)throw new Error('Direct guess failed');
-  console.log(JSON.stringify({verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true}));
+  const royal=draw({...next.game,hand:[8,9,10,11,12],held:Array(5).fill(true),bet:10});
+  if(royal.win!==10000||royal.result.multiplier!==1000)throw new Error('Royal payout failed');
+  const multipliers=PAYTABLE.map(p=>p.multiplier);
+  if(JSON.stringify(multipliers)!=='[1000,100,40,10,7,5,3,2,1]')throw new Error('Payout table mismatch');
+  console.log(JSON.stringify({verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,multipliers}));
 }

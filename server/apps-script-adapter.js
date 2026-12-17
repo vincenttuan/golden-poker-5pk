@@ -78,5 +78,9 @@ function verifyBackendRuntime(){
   const won={...next,game:{...next.game,phase:'win',win:20}};
   const guessed=planAction(won,{action:'guess',payload:{choice:'big'},revision:1,requestId:'r-'+Utilities.getUuid()},{now:now+1000,card:()=>6}).record;
   if(guessed.game.win!==40||guessed.game.doubles!==1)throw new Error('Direct guess failed');
-  console.log(JSON.stringify({verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true}));
+  const royal=draw({...next.game,hand:[8,9,10,11,12],held:Array(5).fill(true),bet:10});
+  if(royal.win!==10000||royal.result.multiplier!==1000)throw new Error('Royal payout failed');
+  const multipliers=PAYTABLE.map(p=>p.multiplier);
+  if(JSON.stringify(multipliers)!=='[1000,100,40,10,7,5,3,2,1]')throw new Error('Payout table mismatch');
+  console.log(JSON.stringify({verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,multipliers}));
 }
