@@ -34,7 +34,25 @@
             ".validate": false
           }
         }
+      },
+      ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email === 'vincenttuan@gmail.com'"
+    },
+    "monitorPlayers": {
+      ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email === 'vincenttuan@gmail.com'",
+      ".write": false,
+      ".indexOn": [
+        "updatedAt"
+      ]
+    },
+    "auditEvents": {
+      "$uid": {
+        ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email === 'vincenttuan@gmail.com'",
+        ".write": false
       }
+    },
+    "monitorAlerts": {
+      ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email === 'vincenttuan@gmail.com'",
+      ".write": false
     }
   }
 }

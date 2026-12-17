@@ -3,10 +3,13 @@ const FIREBASE_API_KEY='AIzaSyAkAjElxz3xvDRbOy4zvBliHIwkm_dm3uc';
 const PROJECT_ID='golden-5pk-vincenttuan';
 let drawSecret;
 function jsonResponse(value){return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);}
-function databaseRequest(path,method='get',value,etag){
-  const headers={Authorization:'Bearer '+ScriptApp.getOAuthToken(),'X-Firebase-ETag':'true'};
+function databaseRequest(path,method='get',value,etag,query=''){
+  const headers={Authorization:'Bearer '+ScriptApp.getOAuthToken()};
+  // Firebase does not allow ETag and shallow reads together. Enumeration never
+  // writes; each individual account still obtains its own ETag before any CAS.
+  if(query!=='?shallow=true')headers['X-Firebase-ETag']='true';
   if(etag!==undefined)headers['if-match']=etag;
-  const response=UrlFetchApp.fetch(DATABASE_URL+path+'.json',{method,headers,contentType:'application/json',muteHttpExceptions:true,...(value===undefined?{}:{payload:JSON.stringify(value)})});
+  const response=UrlFetchApp.fetch(DATABASE_URL+path+'.json'+query,{method,headers,contentType:'application/json',muteHttpExceptions:true,...(value===undefined?{}:{payload:JSON.stringify(value)})});
   const code=response.getResponseCode();
   if(code===412)return {conflict:true};
   if(code!==200)throw new GameError('unavailable','雲端暫時忙碌，請重試同一操作。');
@@ -42,16 +45,55 @@ function doPost(event){
     const player=verifyPlayer(payload.idToken),uid=player.uid;
     const store={read:id=>databaseRequest('/accounts/'+id),legacy:id=>databaseRequest('/players/'+id).value,
       compareAndSet:(id,etag,value)=>{if(!etag)throw new GameError('unavailable','無法確認存檔版本。');return !databaseRequest('/accounts/'+id,'put',value,etag).conflict;}};
-    let deck,card;
-    const env={now:Date.now(),deck:()=>deck||(deck=serverDeck()),card:()=>{if(card===undefined){const pool=Array.from({length:52},(_,i)=>i).filter(c=>c%13+2!==7);card=pool[serverRandom(pool.length)];}return card;}};
+    let deck,card,committed;
+    const env={now:Date.now(),onRecord:record=>{committed=record;},deck:()=>deck||(deck=serverDeck()),card:()=>{if(card===undefined){const pool=Array.from({length:52},(_,i)=>i).filter(c=>c%13+2!==7);card=pool[serverRandom(pool.length)];}return card;}};
     const state=applyCommand(store,uid,command,env);
     // The private account commits first, so realtime game acknowledgement does
     // not wait for the ranking projection. A projection failure never rolls back a hand.
     try{publishLeaderboard({read:id=>databaseRequest('/leaderboard/'+id),compareAndSet:(id,etag,value)=>!databaseRequest('/leaderboard/'+id,'put',value,etag).conflict},player,state);}catch(e){console.warn('Ranking projection deferred; next action or login repairs it.');}
+    try{publishMonitor(monitorStores(),player,committed);}catch(e){console.warn('Monitor projection deferred; canonical audit is retained for repair.');}
     return jsonResponse({ok:true,state});
   }catch(error){return jsonResponse({ok:false,error:{code:error instanceof GameError?error.code:'unavailable',message:error instanceof GameError?error.message:'連線暫時異常，請重試原操作。'}});}
 }
 function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2});}
+function monitorStores(){
+  const store=path=>({read:id=>databaseRequest(path+'/'+id),compareAndSet:(id,etag,value)=>!databaseRequest(path+'/'+id,'put',value,etag).conflict});
+  return {players:store('/monitorPlayers'),audit:store('/auditEvents')};
+}
+// Editor-only maintenance entry; never exposed through doPost's action allow-list.
+// The one-time key enumeration avoids downloading everyone's private account.
+function initializeMonitorSnapshots(){
+  const props=PropertiesService.getScriptProperties(),cursor=props.getProperty('MONITOR_BACKFILL_CURSOR')||'';
+  const keys=Object.keys(databaseRequest('/accounts','get',undefined,undefined,'?shallow=true').value||{}).sort().filter(uid=>uid>cursor);
+  let initialized=0;
+  for(const uid of keys.slice(0,20)){
+    if(!/^[A-Za-z0-9_-]{1,128}$/.test(uid))throw new Error('Invalid stored account key');
+    let record;
+    for(let attempt=0;attempt<3;attempt++){
+      const snapshot=databaseRequest('/accounts/'+uid);
+      if(!snapshot.value)break;
+      if(!snapshot.etag)throw new Error('Account ETag unavailable');
+      if(snapshot.value.schema!==2||!validSaved(normalizeState(snapshot.value.game)))throw new Error('Invalid existing account; manual review required');
+      const next=ensureMonitor(snapshot.value,Date.now());
+      if(next===snapshot.value||!databaseRequest('/accounts/'+uid,'put',next,snapshot.etag).conflict){record=next;break;}
+    }
+    if(!record)throw new Error('Monitor initialization incomplete; rerun to retry safely');
+    const identity=databaseRequest('/leaderboard/'+uid).value||{};
+    publishMonitor(monitorStores(),{uid,displayName:identity.name,photoURL:identity.photoURL},record);
+    props.setProperty('MONITOR_BACKFILL_CURSOR',uid);initialized++;
+  }
+  const complete=keys.length<=20;
+  if(complete){
+    for(let attempt=0;attempt<3;attempt++){
+      const status=databaseRequest('/serviceStatus');
+      if(!status.etag)throw new Error('Service status ETag unavailable');
+      const next={...status.value,monitorEnabled:true,monitorSchemaVersion:1,monitorCapabilities:{grants:false,moderation:false,transfers:false},monitorHistoryLimit:MONITOR_HISTORY_LIMIT};
+      if(!databaseRequest('/serviceStatus','put',next,status.etag).conflict){props.setProperty('MONITOR_BACKFILL_CURSOR','');console.log(JSON.stringify({monitorInitialized:initialized,complete:true,historyLimit:MONITOR_HISTORY_LIMIT,gameEnabled:next.gameEnabled}));return;}
+    }
+    throw new Error('Service status update conflict; rerun safely');
+  }
+  console.log(JSON.stringify({monitorInitialized:initialized,complete:false,historyLimit:MONITOR_HISTORY_LIMIT}));
+}
 function setupBackend(){
   const p=PropertiesService.getScriptProperties();
   if(!p.getProperty('DRAW_SECRET'))p.setProperty('DRAW_SECRET',Utilities.getUuid()+Utilities.getUuid());
@@ -63,7 +105,8 @@ function enableBackend(){
   const apiUrl=databaseRequest('/serviceStatus').value?.apiUrl;
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(apiUrl||''))throw new Error('請先設定正式 /exec 後端網址。');
   setupBackend();PropertiesService.getScriptProperties().setProperty('GAME_ENABLED','true');
-  databaseRequest('/serviceStatus','put',{gameEnabled:true,version:2,apiUrl});
+  const status=databaseRequest('/serviceStatus');
+  if(!status.etag||databaseRequest('/serviceStatus','put',{...status.value,gameEnabled:true,version:2,apiUrl},status.etag).conflict)throw new Error('Service status update conflict');
   console.log('安全遊戲已啟用。');
 }
 function verifyBackendRuntime(){
@@ -96,4 +139,18 @@ function verifyBackendRuntime(){
   publishLeaderboard(rankStore,{uid:'runtime-check'},{credits:990,revision:1});
   if(databaseRequest(rankPath).value.credits!==330)throw new Error('Ranking stale protection failed');
   console.log(JSON.stringify({initialCredits:record.game.credits,dailyReward:daily.game.credits-record.game.credits,rankingVerified:true,verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,threeThreesWin:threes.win,multipliers}));
+  verifyMonitorRuntime();
+}
+function verifyMonitorRuntime(){
+  const now=Date.now(),path='/backendChecks/'+Utilities.getUuid()+'-monitor';
+  const first=ensureMonitor(initializeRecord(null,now),now);
+  const c={action:'daily',payload:{},revision:0,requestId:'r-'+Utilities.getUuid()},next=planAction(first,c,{now:now+300}).record;
+  if(next.monitor.sources.daily!==150||next.monitor.audit.events.slot1.deltaCredits!==150||planAction(next,c,{now:now+600}).record!==next)throw new Error('Canonical audit check failed');
+  const stores={},create=key=>({read:()=>databaseRequest(path+'/'+key),compareAndSet:(_id,etag,value)=>!databaseRequest(path+'/'+key,'put',value,etag).conflict});
+  stores.audit=create('audit');stores.players=create('players');
+  const player={uid:'runtime-check',displayName:'Monitor runtime check'};
+  publishMonitor(stores,player,next);publishMonitor(stores,player,first);
+  const summary=databaseRequest(path+'/players').value,audit=databaseRequest(path+'/audit').value;
+  if(summary.credits!==650||summary.revision!==1||audit.headRevision!==1||summary.deck!==undefined||audit.events.slot1.deltaCredits!==150)throw new Error('Monitor projection check failed');
+  console.log(JSON.stringify({monitorRuntimeVerified:true,staleProjectionRejected:true,canonicalAudit:true,privateDeckExcluded:true,historyLimit:MONITOR_HISTORY_LIMIT}));
 }

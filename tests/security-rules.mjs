@@ -23,7 +23,8 @@ try{
  await assertSucceeds(set(ref(alice,'presence/alice/0'),online));checks++;
  await assertSucceeds(get(ref(alice,'presence/alice')));checks++;
  await assertSucceeds(get(ref(developer,'presence/alice')));checks++;
- for(const db of [...clients,developer]){await assertFails(get(ref(db,'presence')));checks++;}
+ for(const db of clients){await assertFails(get(ref(db,'presence')));checks++;}
+ await assertSucceeds(get(ref(developer,'presence')));checks++;
  for(const db of clients){await assertFails(get(ref(db,'presence/bob')));checks++;await assertFails(set(ref(db,'presence/bob/0'),online));checks++;}
  for(const db of clients.slice(1)){await assertFails(set(ref(db,'presence/alice/1'),online));checks++;}
  for(const value of [true,123,'online',{...online,credits:99999},{online:true}]){await assertFails(set(ref(alice,'presence/alice/1'),value));checks++;}
@@ -38,5 +39,19 @@ try{
   const db=env.authenticatedContext('impostor',{...claims,email:'vincenttuan@gmail.com',...extra}).database();await assertFails(get(ref(db,'presence/alice')));checks++;
  }
  await assertFails(set(ref(developer,'presence/alice/0'),online));checks++;
+
+ const monitorPaths=['monitorPlayers','monitorPlayers/alice','monitorAlerts','auditEvents/alice'];
+ const badMonitors=[...clients,env.authenticatedContext('spoof',{...claims,email:'other@gmail.com'}).database(),env.authenticatedContext('dev',{...claims,email:'vincenttuan@gmail.com',email_verified:false}).database(),env.authenticatedContext('dev',{...claims,email:'vincenttuan@gmail.com',firebase:{sign_in_provider:'password'}}).database()];
+ await env.withSecurityRulesDisabled(c=>update(ref(c.database()),{'monitorPlayers/alice':{schemaVersion:1,credits:500,revision:1},'auditEvents/alice':{schemaVersion:1,headRevision:1,oldestRevision:1,events:{slot1:{deltaCredits:-10}}},'monitorAlerts/example':{kind:'test'}}));
+ for(const path of monitorPaths){
+  await assertSucceeds(get(ref(developer,path)));checks++;
+  for(const db of badMonitors){await assertFails(get(ref(db,path)));checks++;}
+  for(const db of [...badMonitors,developer])for(const value of [null,{credits:99999}]){await assertFails(set(ref(db,path),value));checks++;}
+ }
+ for(const db of [...badMonitors,developer]){
+  await assertFails(get(ref(db,'auditEvents')));checks++;
+  await assertFails(get(ref(db,'accounts/alice/monitor')));checks++;
+  await assertFails(update(ref(db),{'monitorPlayers/alice/credits':99999,'auditEvents/alice/events/slot1/deltaCredits':99999}));checks++;
+ }
  console.log(`PASS ${checks} database authorization assertions`);
 }finally{await env.cleanup();}

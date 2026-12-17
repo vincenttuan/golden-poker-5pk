@@ -121,3 +121,17 @@ npx -y firebase-tools@latest deploy --only auth,database --project golden-5pk-vi
 ### LINE 外部瀏覽器（v2.4.2）
 
 LINE 內直接開啟不帶參數的遊戲網址，會在 Firebase 初始化前自動嘗試開外部 Chrome（Android intent／iOS Chrome scheme），1.5 秒後若未曾離開前景，再請 LINE 以 openExternalBrowser=1 開啟外部瀏覽器。帶此標記返回 LINE 時不再自動跳轉，也不啟動 Google OAuth。保留用 Chrome／預設瀏覽器開啟及複製網址按鈕；外部瀏覽器則照常登入。實際自動跳轉受 LINE 與手機設定限制，被阻擋時需手動點按。
+
+## 開發者監控（v2.5.0）
+
+共同介面：https://vincenttuan.github.io/small-mary/monitor.html 。只有已驗證 Google 登入的 `vincenttuan@gmail.com` 可讀；5PK 此版只提供監看，沒有發分、停權或轉分介面。資料庫規則仍拒絕所有客戶端計分與監控資料寫入。
+
+`monitorPlayers/{uid}` 提供已提交的押分、餘額、待收分、牌局階段、最近換牌結果與來源；未提交的加減押分及選牌不會上雲。`auditEvents/{uid}` 包含固定32格成功交易，按revision排序；較舊紀錄會淘汰。`presence` 是連線訊號，非可信交易證據。監控視窗使用小型摘要集合，不能直接讀取任何人的私密牌庫。
+
+既有玩家從啟用當下餘額建立baseline，`auditSince`是稽核起點，過去無紀錄不推測。sources：baseline為起始餘額、spent為押注扣分、collected為已收分、daily為每日領分、gameNet=collected-spent、unexplained為未能對帳差額、legacy是baseline中未驗證來源部分（不可再加總）。累積數值超出安全整數時省略sources並標記counter-overflow，不中斷遊戲。舊版migration分數持續標為legacy-unverified。
+
+交易事件與帳號在同一ETag CAS寫入，重送不重複增加；監控投影失敗保留權威紀錄，登入或下一命令可修復，revision防延遲倒退。每UID新增固定兩個投影的讀寫（正常4個RTDB請求），沒有全域鎖或每局掃全玩家；玩家Realtime回執先於投影發出。免費平台配額仍有限，監控不是無限容量承諾。
+
+後端部署後於Apps Script編輯器執行 `initializeMonitorSnapshots`，每次最多20個帳號，complete=false再執行；只加入監控metadata與摘要，不更改game/public/revision。初始UID列舉只在這個維護操作使用，平常遊戲不掃全庫。完成會保留原serviceStatus欄位並加入monitorEnabled/schema/capabilities/historyLimit。正式已初始化5位玩家。
+
+`node scripts/verify-monitor-live.cjs` 使用既有CLI授權在記憶體內做唯讀檢查，以Firebase auth_variable_override降權驗證正式規則（不是新建真實登入帳號），核對摘要、私密欄位排除與32筆上限，不寫任何玩家資料。管理員限制權限機制參考：https://firebase.google.com/docs/database/admin/start#authenticate-with-limited-privileges 。

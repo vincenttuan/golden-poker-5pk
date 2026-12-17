@@ -9,8 +9,9 @@ function runtime(){
  UrlFetchApp:{fetch:(url,o)=>{
   calls.push({url,options:o});let code=200,value,etag;
   if(url.includes('accounts:lookup')){value={users:[{localId:'alice',displayName:'Alice',photoUrl:'https://lh3.googleusercontent.com/a/test',emailVerified:true,providerUserInfo:[{providerId:'google.com'}]}]};}
-  else{const key=new URL(url).pathname,old=records.get(key);etag=String(old?.revision||0);
+  else{const parsed=new URL(url),key=parsed.pathname,old=records.get(key);etag=String(old?.revision||0);
    if(o.method==='put'){if(o.headers['if-match']!==etag){code=412;value=old?.value||null;}else{value=JSON.parse(o.payload);records.set(key,{value,revision:Number(etag)+1});etag=String(Number(etag)+1);}}
+   else if(parsed.searchParams.get('shallow')==='true'){assert.equal(o.headers['X-Firebase-ETag'],undefined,'shallow reads cannot request ETags');const prefix=key.replace(/\.json$/,'/');value=Object.fromEntries([...records.keys()].filter(k=>k.startsWith(prefix)).map(k=>[k.slice(prefix.length).replace(/\.json$/,''),true]));}
    else value=old?.value||null;
   }
   return {getResponseCode:()=>code,getContentText:()=>JSON.stringify(value),getAllHeaders:()=>({ETag:etag})};
@@ -42,4 +43,25 @@ test('deployed bundle grants 500 once and daily 150 once, including leaderboard'
 test('malformed command rejected before URL fetch; maintenance fails closed',()=>{
  const r=runtime();assert.equal(post(r,{...command('deal'),payload:{credits:99999}}).error.code,'invalid-argument');assert.equal(r.calls.length,0);
  r.properties.set('GAME_ENABLED','false');assert.equal(post(r,command('init')).error.code,'maintenance');assert.equal(r.calls.length,0);
+});
+test('Apps Script publishes audit after canonical commit; repeats repair projections without duplicate transaction',()=>{
+ const r=runtime();post(r,command('init'));const daily=command('daily');post(r,daily);
+ const account=r.records.get('/accounts/alice.json').value;
+ assert.equal(account.monitor.audit.events.slot1.deltaCredits,150);
+ assert.equal(r.records.get('/monitorPlayers/alice.json').value.credits,650);
+ r.records.delete('/auditEvents/alice.json');r.records.delete('/monitorPlayers/alice.json');
+ post(r,daily);assert.equal(r.records.get('/auditEvents/alice.json').value.headRevision,1);
+ assert.equal(Object.keys(r.records.get('/auditEvents/alice.json').value.events).length,2);
+ assert.ok(!JSON.stringify(r.records.get('/monitorPlayers/alice.json').value).includes('test-secret'));
+});
+test('backfill preserves game/public/revision and status fields, initializes only baseline, and is repeatable',()=>{
+ const r=runtime();post(r,command('init'));post(r,command('deal'));
+ const account=r.records.get('/accounts/alice.json');delete account.value.monitor;
+ const before=JSON.stringify(account.value);r.records.set('/serviceStatus.json',{value:{gameEnabled:false,apiUrl:'existing',custom:'retain'},revision:1});
+ vm.runInContext('initializeMonitorSnapshots()',r.c);
+ const after=r.records.get('/accounts/alice.json').value;assert.equal(JSON.stringify({...after,monitor:undefined}),before);
+ assert.equal(after.monitor.sources.baseline,490);assert.deepEqual(after.monitor.audit.events,{});
+ const status=r.records.get('/serviceStatus.json').value;assert.equal(status.gameEnabled,false);assert.equal(status.apiUrl,'existing');assert.equal(status.custom,'retain');assert.equal(status.monitorEnabled,true);
+ assert.deepEqual(status.monitorCapabilities,{grants:false,moderation:false,transfers:false});
+ const since=after.monitor.auditSince;vm.runInContext('initializeMonitorSnapshots()',r.c);assert.equal(r.records.get('/accounts/alice.json').value.monitor.auditSince,since);
 });

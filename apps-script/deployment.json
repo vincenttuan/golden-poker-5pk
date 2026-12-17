@@ -4,8 +4,8 @@
   "projectId": "golden-5pk-vincenttuan",
   "status": "enabled-and-verified",
   "enabled": true,
-  "unitTestsPassed": 72,
-  "rulesAssertionsPassed": 159,
+  "unitTestsPassed": 99,
+  "rulesAssertionsPassed": 279,
   "localUIVerified": [
     "+10/-10 selection; 20-point deal deducts 20",
     "stake locked during hand; next round carries 20",
@@ -34,7 +34,7 @@
   "googlePlayerFlowVerified": true,
   "deploymentId": "AKfycbxLuEkmcAxDevH_zPYgKI8zGPwfvq-aRVWHLDCewKAnhlRjJ2xDGR6V8HxQvhJJhQM0bQ",
   "url": "https://script.google.com/macros/s/AKfycbxLuEkmcAxDevH_zPYgKI8zGPwfvq-aRVWHLDCewKAnhlRjJ2xDGR6V8HxQvhJJhQM0bQ/exec",
-  "appsScriptVersion": 7,
+  "appsScriptVersion": 9,
   "runtimeVerifiedOn": "2026-12-17",
   "verifiedOn": "2026-12-17",
   "pagesSourceCommit": "0dab38d24c8b278bde8fedcc9c7c651ad83f1d5a",
@@ -54,8 +54,8 @@
     "v2.1: deal 1060 to 1040 at stake 20",
     "v2.1: pair of queens pays 20; direct big guess wins 40; collect to 1080"
   ],
-  "appVersion": "2.3.2",
-  "sourceSha256": "98ab52b4a6e20b2183ce2a66d30067f0fb0f6e7f24e104ff52293ae040ed5339",
+  "appVersion": "2.5.0",
+  "sourceSha256": "6f59c0eb91fa05a9f1a9260630b2e1f4127c423bae25f304e45759e465264e71",
   "runtimeChecks": [
     "ETag stale write rejected",
     "duplicate receipt safe",
@@ -65,6 +65,28 @@
     "payout table 1000/100/40/10/7/5/33/3/2/1",
     "three threes at stake 10 pays 330",
     "ranking projection rejects delayed older score",
-    "initial grant 500; daily grant 150; first deal leaves 490"
-  ]
+    "initial grant 500; daily grant 150; first deal leaves 490",
+    "monitor audit commits with account CAS; projections reject stale revisions",
+    "monitor source totals and canonical audit runtime verified; 32 event bound",
+    "existing 5 accounts initialized from current balance; gameEnabled preserved",
+    "deployed monitor rules match local; 26 read-only authorization assertions passed"
+  ],
+  "monitor": {
+    "schemaVersion": 1,
+    "enabled": true,
+    "historyLimit": 32,
+    "initializedPlayers": 5,
+    "liveRulesMatch": true,
+    "liveAuthorizationChecks": 26,
+    "liveAuthorizationMode": "read-only auth_variable_override downscoping; real developer UI independently verified by small-mary chat",
+    "canonicalAuditRuntimeVerified": true,
+    "staleProjectionRuntimeVerified": true,
+    "capabilities": {
+      "grants": false,
+      "moderation": false,
+      "transfers": false
+    },
+    "existingHistory": "baseline only, no fabricated prior events",
+    "deployedOn": "2026-12-17"
+  }
 }

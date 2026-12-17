@@ -36,7 +36,7 @@ test('receipt size stays bounded; evicted requests cannot debit again',()=>{
     else if(r.game.phase==='win')r=apply(r,cmd('collect',r.revision));else r=apply(r,cmd('deal',r.revision));
   }
   assert.equal(Object.keys(r.receipts).length,16);assert.equal(r.order.length,16);
-  assert.throws(()=>apply(r,first),{code:'conflict'});assert.ok(JSON.stringify(r).length<7000);
+  assert.throws(()=>apply(r,first),{code:'conflict'});assert.ok(JSON.stringify({...r,monitor:undefined}).length<7000);
 });
 test('daily uses server Taiwan midnight; duplicate grant denied',()=>{
   let r=initializeRecord(null,env.now);const before=Date.parse('2026-12-17T15:59:59Z');

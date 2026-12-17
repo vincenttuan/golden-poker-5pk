@@ -1,4 +1,5 @@
 import {MAX_BET,freshState,normalizeState,validSaved,deal,draw,collect,startDouble,guess,claimDaily,taiwanDate} from '../dist/engine.js';
+import {ensureMonitor,auditAction} from './monitor.js';
 
 export class GameError extends Error {constructor(code,message){super(message);this.code=code;}}
 const fail=(code,message)=>{throw new GameError(code,message);};
@@ -42,6 +43,7 @@ export function initializeRecord(legacy,now){
 }
 export function planAction(record,command,env){
   const c=validateCommand(command),fingerprint=JSON.stringify([c.action,c.revision,c.payload]);
+  record=ensureMonitor(record,env.now);
   if(c.action==='init')return {record,duplicate:true};
   if(own(record.receipts||{},c.requestId)){
     if(record.receipts[c.requestId].fingerprint!==fingerprint)fail('request-reused','操作識別碼已被使用。');
@@ -76,6 +78,7 @@ export function planAction(record,command,env){
   // still fail the monotonic revision check, so eviction never allows double debit.
   if(order.length>16){const old=order.shift();delete receipts[old];delete acks[old];}
   const next={...record,game:s,revision,updatedAt:env.now,lastActionAt:env.now,receipts,acks,order};
+  next.monitor=auditAction(record,next,c,env.now);
   next.public=publicState(next);return {record:next,duplicate:false};
 }
 
@@ -86,11 +89,12 @@ export function applyCommand(store,uid,command,env){
     const snapshot=store.read(uid);let record=snapshot.value;
     if(!record){
       if(command.action!=='init')fail('failed-precondition','請重新載入遊戲。');
-      record=initializeRecord(store.legacy(uid),env.now);
+      const legacy=store.legacy(uid);
+      record=ensureMonitor(initializeRecord(legacy,env.now),env.now,{requestId:command.requestId,beforeCredits:legacy?.credits||0,beforeWin:legacy?.win||0,phaseBefore:legacy?.phase||'none'});
     }else if(record.schema!==2)fail('data-loss','存檔版本不相容。');
     const planned=planAction(record,command,env);
-    if(snapshot.value&&planned.duplicate)return planned.record.public;
-    if(store.compareAndSet(uid,snapshot.etag,planned.record))return planned.record.public;
+    if(snapshot.value&&planned.duplicate&&planned.record===snapshot.value){env.onRecord?.(planned.record);return planned.record.public;}
+    if(store.compareAndSet(uid,snapshot.etag,planned.record)){env.onRecord?.(planned.record);return planned.record.public;}
   }
   fail('conflict','同一帳號有其他操作，請重試原操作。');
 }

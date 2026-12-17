@@ -127,6 +127,7 @@ function initializeRecord(legacy,now){
 }
 function planAction(record,command,env){
   const c=validateCommand(command),fingerprint=JSON.stringify([c.action,c.revision,c.payload]);
+  record=ensureMonitor(record,env.now);
   if(c.action==='init')return {record,duplicate:true};
   if(own(record.receipts||{},c.requestId)){
     if(record.receipts[c.requestId].fingerprint!==fingerprint)fail('request-reused','操作識別碼已被使用。');
@@ -161,6 +162,7 @@ function planAction(record,command,env){
   // still fail the monotonic revision check, so eviction never allows double debit.
   if(order.length>16){const old=order.shift();delete receipts[old];delete acks[old];}
   const next={...record,game:s,revision,updatedAt:env.now,lastActionAt:env.now,receipts,acks,order};
+  next.monitor=auditAction(record,next,c,env.now);
   next.public=publicState(next);return {record:next,duplicate:false};
 }
 
@@ -171,11 +173,12 @@ function applyCommand(store,uid,command,env){
     const snapshot=store.read(uid);let record=snapshot.value;
     if(!record){
       if(command.action!=='init')fail('failed-precondition','請重新載入遊戲。');
-      record=initializeRecord(store.legacy(uid),env.now);
+      const legacy=store.legacy(uid);
+      record=ensureMonitor(initializeRecord(legacy,env.now),env.now,{requestId:command.requestId,beforeCredits:legacy?.credits||0,beforeWin:legacy?.win||0,phaseBefore:legacy?.phase||'none'});
     }else if(record.schema!==2)fail('data-loss','存檔版本不相容。');
     const planned=planAction(record,command,env);
-    if(snapshot.value&&planned.duplicate)return planned.record.public;
-    if(store.compareAndSet(uid,snapshot.etag,planned.record))return planned.record.public;
+    if(snapshot.value&&planned.duplicate&&planned.record===snapshot.value){env.onRecord?.(planned.record);return planned.record.public;}
+    if(store.compareAndSet(uid,snapshot.etag,planned.record)){env.onRecord?.(planned.record);return planned.record.public;}
   }
   fail('conflict','同一帳號有其他操作，請重試原操作。');
 }
@@ -235,15 +238,106 @@ function publishLeaderboard(store,user,state){
   throw new Error('Ranking update conflict');
 }
 
+
+const MONITOR_HISTORY_LIMIT=32;
+const monitorSource=record=>record.migration?.unverified?'legacy-unverified':'server-authoritative';
+function monitorResult(state,at){
+  return state.result?{id:String(state.result.id),name:String(state.result.name),multiplier:state.result.multiplier,at,round:state.rounds}:null;
+}
+function ensureMonitor(record,now,initial=null){
+  if(record.monitor?.schemaVersion===1)return record;
+  const credits=record.game.credits,revision=record.revision,source=monitorSource(record);
+  const audit={schemaVersion:1,headRevision:revision,oldestRevision:revision,events:{}};
+  if(initial){
+    audit.events['slot'+(revision%MONITOR_HISTORY_LIMIT)]={revision,requestId:initial.requestId||'server-init',at:now,
+      action:source==='legacy-unverified'?'legacy-migration':'initial-grant',round:record.game.rounds,
+      beforeCredits:initial.beforeCredits??0,afterCredits:credits,deltaCredits:credits-(initial.beforeCredits??0),
+      beforeWin:initial.beforeWin??0,afterWin:record.game.win,bet:record.game.bet,
+      phaseBefore:initial.phaseBefore||'none',phaseAfter:record.game.phase,resultId:'',resultName:'',source};
+  }
+  return {...record,monitor:{schemaVersion:1,auditSince:now,lastAction:initial?(source==='legacy-unverified'?'legacy-migration':'initial-grant'):'monitor-baseline',
+    latestResult:null,riskFlags:source==='legacy-unverified'?['legacy-unverified']:[],
+    sources:{baseline:credits,spent:0,collected:0,daily:0,gameNet:0,unexplained:0,legacy:source==='legacy-unverified'?credits:0},audit}};
+}
+function auditAction(before,after,command,now){
+  const previous=before.monitor,old=before.game,next=after.game,revision=after.revision,source=monitorSource(after);
+  const flags=new Set(previous.riskFlags||[]);
+  if(previous.audit.headRevision!==before.revision)flags.add('audit-gap');
+  const event={revision,requestId:command.requestId,at:now,action:command.action,round:next.rounds,
+    beforeCredits:old.credits,afterCredits:next.credits,deltaCredits:next.credits-old.credits,
+    beforeWin:old.win,afterWin:next.win,bet:next.bet,phaseBefore:old.phase,phaseAfter:next.phase,
+    resultId:next.result?.id||'',resultName:next.result?.name||'',source};
+  const events={...previous.audit.events,['slot'+(revision%MONITOR_HISTORY_LIMIT)]:event};
+  let sources=previous.sources?{...previous.sources}:null;
+  if(sources){
+    if(command.action==='deal')sources.spent+=old.credits-next.credits;
+    if(command.action==='collect')sources.collected+=next.credits-old.credits;
+    if(command.action==='daily')sources.daily+=next.credits-old.credits;
+    sources.gameNet=sources.collected-sources.spent;
+    sources.unexplained=next.credits-(sources.baseline-sources.spent+sources.collected+sources.daily);
+    if(!Object.values(sources).every(Number.isSafeInteger)){sources=null;flags.add('counter-overflow');}
+    else if(sources.unexplained!==0)flags.add('unexplained-balance');
+  }
+  return {schemaVersion:1,auditSince:previous.auditSince,lastAction:command.action,sources,
+    latestResult:command.action==='draw'?monitorResult(next,now):previous.latestResult||null,riskFlags:[...flags],
+    audit:{schemaVersion:1,headRevision:revision,oldestRevision:Math.min(...Object.values(events).map(e=>e.revision)),events}};
+}
+// Explicit projections: never include game.deck, hand, receipts, or auth tokens.
+function monitorProjection(record,user){
+  const m=record.monitor,s=record.game,identity=leaderboardEntry(user,record.public),flags=new Set(m.riskFlags||[]);
+  if(m.audit.headRevision<record.revision)flags.add('audit-gap');
+  const entry={schemaVersion:1,gameId:'golden-poker-5pk',name:identity.name,photoURL:identity.photoURL,
+    credits:s.credits,bet:s.bet,win:s.win,phase:s.phase,rounds:s.rounds,doubles:s.doubles,revision:record.revision,
+    updatedAt:Math.max(record.updatedAt,m.auditSince),lastAction:m.lastAction,source:monitorSource(record),
+    latestResult:m.latestResult?{id:m.latestResult.id,name:m.latestResult.name,multiplier:m.latestResult.multiplier,at:m.latestResult.at,round:m.latestResult.round}:null,
+    riskFlags:[...flags],auditSince:m.auditSince,auditThroughRevision:m.audit.headRevision};
+  if(m.sources){
+    const {baseline,spent,collected,daily,gameNet,legacy}=m.sources;
+    const unexplained=s.credits-(baseline-spent+collected+daily);
+    if([baseline,spent,collected,daily,gameNet,legacy,unexplained].every(Number.isSafeInteger))entry.sources={baseline,spent,collected,daily,gameNet,unexplained,legacy};
+    else entry.riskFlags=[...new Set([...entry.riskFlags,'counter-overflow'])];
+  }
+  if(entry.sources?.unexplained)entry.riskFlags=[...new Set([...entry.riskFlags,'unexplained-balance'])];
+  return entry;
+}
+function auditProjection(record){
+  const audit=record.monitor.audit,events={};
+  for(let i=0;i<MONITOR_HISTORY_LIMIT;i++){
+    const event=audit.events?.['slot'+i];if(!event)continue;
+    const {revision,requestId,at,action,round,beforeCredits,afterCredits,deltaCredits,beforeWin,afterWin,bet,phaseBefore,phaseAfter,resultId,resultName,source}=event;
+    events['slot'+i]={revision,requestId,at,action,round,beforeCredits,afterCredits,deltaCredits,beforeWin,afterWin,bet,phaseBefore,phaseAfter,resultId,resultName,source};
+  }
+  return {schemaVersion:1,headRevision:audit.headRevision,oldestRevision:audit.oldestRevision,events};
+}
+function publishMonitorValue(store,uid,value,revisionField){
+  for(let attempt=0;attempt<3;attempt++){
+    const snapshot=store.read(uid),old=snapshot.value;
+    if(old&&old[revisionField]>value[revisionField])return false;
+    if(old&&JSON.stringify(old)===JSON.stringify(value))return true;
+    if(!snapshot.etag)throw new Error('Monitor ETag unavailable');
+    if(store.compareAndSet(uid,snapshot.etag,value))return true;
+  }
+  throw new Error('Monitor projection conflict');
+}
+function publishMonitor(stores,user,record){
+  // Publish history first: a displayed summary never promises a history revision
+  // that this attempt has not published. Delayed requests cannot rewind either.
+  publishMonitorValue(stores.audit,user.uid,auditProjection(record),'headRevision');
+  publishMonitorValue(stores.players,user.uid,monitorProjection(record,user),'revision');
+}
+
 const DATABASE_URL='https://golden-5pk-vincenttuan-default-rtdb.asia-southeast1.firebasedatabase.app';
 const FIREBASE_API_KEY='AIzaSyAkAjElxz3xvDRbOy4zvBliHIwkm_dm3uc';
 const PROJECT_ID='golden-5pk-vincenttuan';
 let drawSecret;
 function jsonResponse(value){return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);}
-function databaseRequest(path,method='get',value,etag){
-  const headers={Authorization:'Bearer '+ScriptApp.getOAuthToken(),'X-Firebase-ETag':'true'};
+function databaseRequest(path,method='get',value,etag,query=''){
+  const headers={Authorization:'Bearer '+ScriptApp.getOAuthToken()};
+  // Firebase does not allow ETag and shallow reads together. Enumeration never
+  // writes; each individual account still obtains its own ETag before any CAS.
+  if(query!=='?shallow=true')headers['X-Firebase-ETag']='true';
   if(etag!==undefined)headers['if-match']=etag;
-  const response=UrlFetchApp.fetch(DATABASE_URL+path+'.json',{method,headers,contentType:'application/json',muteHttpExceptions:true,...(value===undefined?{}:{payload:JSON.stringify(value)})});
+  const response=UrlFetchApp.fetch(DATABASE_URL+path+'.json'+query,{method,headers,contentType:'application/json',muteHttpExceptions:true,...(value===undefined?{}:{payload:JSON.stringify(value)})});
   const code=response.getResponseCode();
   if(code===412)return {conflict:true};
   if(code!==200)throw new GameError('unavailable','雲端暫時忙碌，請重試同一操作。');
@@ -279,16 +373,55 @@ function doPost(event){
     const player=verifyPlayer(payload.idToken),uid=player.uid;
     const store={read:id=>databaseRequest('/accounts/'+id),legacy:id=>databaseRequest('/players/'+id).value,
       compareAndSet:(id,etag,value)=>{if(!etag)throw new GameError('unavailable','無法確認存檔版本。');return !databaseRequest('/accounts/'+id,'put',value,etag).conflict;}};
-    let deck,card;
-    const env={now:Date.now(),deck:()=>deck||(deck=serverDeck()),card:()=>{if(card===undefined){const pool=Array.from({length:52},(_,i)=>i).filter(c=>c%13+2!==7);card=pool[serverRandom(pool.length)];}return card;}};
+    let deck,card,committed;
+    const env={now:Date.now(),onRecord:record=>{committed=record;},deck:()=>deck||(deck=serverDeck()),card:()=>{if(card===undefined){const pool=Array.from({length:52},(_,i)=>i).filter(c=>c%13+2!==7);card=pool[serverRandom(pool.length)];}return card;}};
     const state=applyCommand(store,uid,command,env);
     // The private account commits first, so realtime game acknowledgement does
     // not wait for the ranking projection. A projection failure never rolls back a hand.
     try{publishLeaderboard({read:id=>databaseRequest('/leaderboard/'+id),compareAndSet:(id,etag,value)=>!databaseRequest('/leaderboard/'+id,'put',value,etag).conflict},player,state);}catch(e){console.warn('Ranking projection deferred; next action or login repairs it.');}
+    try{publishMonitor(monitorStores(),player,committed);}catch(e){console.warn('Monitor projection deferred; canonical audit is retained for repair.');}
     return jsonResponse({ok:true,state});
   }catch(error){return jsonResponse({ok:false,error:{code:error instanceof GameError?error.code:'unavailable',message:error instanceof GameError?error.message:'連線暫時異常，請重試原操作。'}});}
 }
 function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2});}
+function monitorStores(){
+  const store=path=>({read:id=>databaseRequest(path+'/'+id),compareAndSet:(id,etag,value)=>!databaseRequest(path+'/'+id,'put',value,etag).conflict});
+  return {players:store('/monitorPlayers'),audit:store('/auditEvents')};
+}
+// Editor-only maintenance entry; never exposed through doPost's action allow-list.
+// The one-time key enumeration avoids downloading everyone's private account.
+function initializeMonitorSnapshots(){
+  const props=PropertiesService.getScriptProperties(),cursor=props.getProperty('MONITOR_BACKFILL_CURSOR')||'';
+  const keys=Object.keys(databaseRequest('/accounts','get',undefined,undefined,'?shallow=true').value||{}).sort().filter(uid=>uid>cursor);
+  let initialized=0;
+  for(const uid of keys.slice(0,20)){
+    if(!/^[A-Za-z0-9_-]{1,128}$/.test(uid))throw new Error('Invalid stored account key');
+    let record;
+    for(let attempt=0;attempt<3;attempt++){
+      const snapshot=databaseRequest('/accounts/'+uid);
+      if(!snapshot.value)break;
+      if(!snapshot.etag)throw new Error('Account ETag unavailable');
+      if(snapshot.value.schema!==2||!validSaved(normalizeState(snapshot.value.game)))throw new Error('Invalid existing account; manual review required');
+      const next=ensureMonitor(snapshot.value,Date.now());
+      if(next===snapshot.value||!databaseRequest('/accounts/'+uid,'put',next,snapshot.etag).conflict){record=next;break;}
+    }
+    if(!record)throw new Error('Monitor initialization incomplete; rerun to retry safely');
+    const identity=databaseRequest('/leaderboard/'+uid).value||{};
+    publishMonitor(monitorStores(),{uid,displayName:identity.name,photoURL:identity.photoURL},record);
+    props.setProperty('MONITOR_BACKFILL_CURSOR',uid);initialized++;
+  }
+  const complete=keys.length<=20;
+  if(complete){
+    for(let attempt=0;attempt<3;attempt++){
+      const status=databaseRequest('/serviceStatus');
+      if(!status.etag)throw new Error('Service status ETag unavailable');
+      const next={...status.value,monitorEnabled:true,monitorSchemaVersion:1,monitorCapabilities:{grants:false,moderation:false,transfers:false},monitorHistoryLimit:MONITOR_HISTORY_LIMIT};
+      if(!databaseRequest('/serviceStatus','put',next,status.etag).conflict){props.setProperty('MONITOR_BACKFILL_CURSOR','');console.log(JSON.stringify({monitorInitialized:initialized,complete:true,historyLimit:MONITOR_HISTORY_LIMIT,gameEnabled:next.gameEnabled}));return;}
+    }
+    throw new Error('Service status update conflict; rerun safely');
+  }
+  console.log(JSON.stringify({monitorInitialized:initialized,complete:false,historyLimit:MONITOR_HISTORY_LIMIT}));
+}
 function setupBackend(){
   const p=PropertiesService.getScriptProperties();
   if(!p.getProperty('DRAW_SECRET'))p.setProperty('DRAW_SECRET',Utilities.getUuid()+Utilities.getUuid());
@@ -300,7 +433,8 @@ function enableBackend(){
   const apiUrl=databaseRequest('/serviceStatus').value?.apiUrl;
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(apiUrl||''))throw new Error('請先設定正式 /exec 後端網址。');
   setupBackend();PropertiesService.getScriptProperties().setProperty('GAME_ENABLED','true');
-  databaseRequest('/serviceStatus','put',{gameEnabled:true,version:2,apiUrl});
+  const status=databaseRequest('/serviceStatus');
+  if(!status.etag||databaseRequest('/serviceStatus','put',{...status.value,gameEnabled:true,version:2,apiUrl},status.etag).conflict)throw new Error('Service status update conflict');
   console.log('安全遊戲已啟用。');
 }
 function verifyBackendRuntime(){
@@ -333,4 +467,18 @@ function verifyBackendRuntime(){
   publishLeaderboard(rankStore,{uid:'runtime-check'},{credits:990,revision:1});
   if(databaseRequest(rankPath).value.credits!==330)throw new Error('Ranking stale protection failed');
   console.log(JSON.stringify({initialCredits:record.game.credits,dailyReward:daily.game.credits-record.game.credits,rankingVerified:true,verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,threeThreesWin:threes.win,multipliers}));
+  verifyMonitorRuntime();
+}
+function verifyMonitorRuntime(){
+  const now=Date.now(),path='/backendChecks/'+Utilities.getUuid()+'-monitor';
+  const first=ensureMonitor(initializeRecord(null,now),now);
+  const c={action:'daily',payload:{},revision:0,requestId:'r-'+Utilities.getUuid()},next=planAction(first,c,{now:now+300}).record;
+  if(next.monitor.sources.daily!==150||next.monitor.audit.events.slot1.deltaCredits!==150||planAction(next,c,{now:now+600}).record!==next)throw new Error('Canonical audit check failed');
+  const stores={},create=key=>({read:()=>databaseRequest(path+'/'+key),compareAndSet:(_id,etag,value)=>!databaseRequest(path+'/'+key,'put',value,etag).conflict});
+  stores.audit=create('audit');stores.players=create('players');
+  const player={uid:'runtime-check',displayName:'Monitor runtime check'};
+  publishMonitor(stores,player,next);publishMonitor(stores,player,first);
+  const summary=databaseRequest(path+'/players').value,audit=databaseRequest(path+'/audit').value;
+  if(summary.credits!==650||summary.revision!==1||audit.headRevision!==1||summary.deck!==undefined||audit.events.slot1.deltaCredits!==150)throw new Error('Monitor projection check failed');
+  console.log(JSON.stringify({monitorRuntimeVerified:true,staleProjectionRejected:true,canonicalAudit:true,privateDeckExcluded:true,historyLimit:MONITOR_HISTORY_LIMIT}));
 }
