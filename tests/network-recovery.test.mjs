@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {ScriptGameService} from '../dist/secure-service.js';import {initializeRecord} from '../server/game.js';
+import {createQuotaGuard} from '../dist/arcade-quota.js';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const memory=()=>{const values=new Map();return {getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};};
 function fixture({events=true,fetcher=async()=>({ok:true,json:async()=>({ok:true})}),profileStorage=memory(),...options}={}){
@@ -41,11 +42,49 @@ test('late token resolution cannot dispatch a new write after the request timed 
  f.user.getIdToken=()=>new Promise(resolve=>release=resolve);
  await assert.rejects(f.service.execute('deal',{},0),{code:'timeout'});release('synthetic');await tick();assert.equal(writes,baseline);assert.ok(f.service.pending);f.service.dispose();
 });
-test('successful unchanged profile sync is reused for six hours; failed sync is not cached',async()=>{
+test('first visit and unchanged profile load issue no POST; changed profile syncs once',async()=>{
  const profileStorage=memory();let calls=0;
  const fetcher=async()=>{calls++;return {ok:true,json:async()=>({ok:true})};};
- const a=fixture({profileStorage,fetcher});await a.service.load();await tick();assert.equal(calls,1);a.service.dispose();
- const b=fixture({profileStorage,fetcher});await b.service.load();await tick();assert.equal(calls,1);
- b.user.displayName='New name';await b.service.syncRankingProfile();assert.equal(calls,2);b.service.dispose();
- const empty=memory(),c=fixture({profileStorage:empty,fetcher:async()=>({ok:false})});await c.service.load();await tick();assert.equal(empty.getItem('5pk-profile-sync:alice'),undefined);c.service.dispose();
+ const a=fixture({profileStorage,fetcher});await a.service.load();await tick();assert.equal(calls,0);a.service.dispose();
+ const b=fixture({profileStorage,fetcher});await b.service.load();await tick();assert.equal(calls,0);
+ b.user.displayName='New name';await b.service.syncRankingProfile();assert.equal(calls,1);await b.service.syncRankingProfile();assert.equal(calls,1);b.service.dispose();
+});
+test('failed changed-profile repair is throttled across reloads and never becomes a pending game command',async()=>{
+ const profileStorage=memory();let calls=0;const fetcher=async()=>{calls++;throw Error('offline');};
+ const a=fixture({profileStorage,fetcher});await a.service.load();a.user.displayName='Changed';await a.service.syncRankingProfile();await a.service.syncRankingProfile();assert.equal(calls,1);assert.equal(a.service.pending,null);a.service.dispose();
+ const b=fixture({profileStorage,fetcher});b.user.displayName='Changed';await b.service.load();await tick();assert.equal(calls,1);b.service.dispose();
+});
+
+const quota={code:'resource-exhausted',reason:'google-urlfetch-daily',scope:'owner',retryAfterMs:300000,message:'daily limit'};
+test('daily exhaustion retains original command; shared guard blocks other games and expiry never auto-retries',async()=>{
+ const shared=memory();let now=1000,calls=0;const bodies=[];
+ const f=fixture({quotaGuard:createQuotaGuard({storage:shared,now:()=>now}),fetcher:async(_url,options)=>{
+  calls++;const c=JSON.parse(options.body).command;bodies.push(c);
+  return {ok:true,json:async()=>calls===1?{ok:false,error:quota}:{ok:true,state:{...f.saved,revision:1,credits:490,receipts:{[c.requestId]:1}}}};
+ }});await f.service.load();
+ await assert.rejects(f.service.execute('deal',{},0),{...quota,name:'Error'});const original={...f.service.pending};
+ const other=createQuotaGuard({storage:shared,now:()=>now});assert.throws(()=>other.assertAllowed(),{code:'resource-exhausted'});
+ await assert.rejects(f.service.execute('daily',{},99),{code:'resource-exhausted'});assert.deepEqual(f.service.pending,original);assert.equal(calls,1);
+ now+=300001;await tick();assert.equal(calls,1);assert.equal(other.remainingMs(),0);
+ assert.equal((await f.service.execute('retry',{},99)).credits,490);assert.deepEqual(bodies,[original,original]);assert.equal(f.service.pending,null);f.service.dispose();
+});
+test('successful state plus quota remains success and prevents next POST without creating a new pending command',async()=>{
+ let calls=0;const guard=createQuotaGuard({storage:memory()});
+ const f=fixture({quotaGuard:guard,fetcher:async(_url,options)=>{calls++;const c=JSON.parse(options.body).command;return {ok:true,json:async()=>({ok:true,quota,state:{...f.saved,revision:1,credits:490,receipts:{[c.requestId]:1}}})};}});
+ await f.service.load();assert.equal((await f.service.execute('deal',{},0)).credits,490);assert.equal(f.service.pending,null);
+ await assert.rejects(f.service.execute('draw',{},1),{code:'resource-exhausted'});assert.equal(calls,1);assert.equal(f.service.pending,null);f.service.dispose();
+});
+test('quota learned while token is pending stops POST, but authoritative receipts still settle during cooldown',async()=>{
+ let release,calls=0;const guard=createQuotaGuard({storage:memory()});
+ const f=fixture({quotaGuard:guard,fetcher:async()=>{calls++;throw Error('should not POST');}});await f.service.load();
+ f.user.getIdToken=()=>new Promise(resolve=>release=resolve);const action=f.service.execute('deal',{},0);const id=f.service.pending.requestId;
+ guard.observe(quota);release('synthetic');await assert.rejects(action,{code:'resource-exhausted'});assert.equal(calls,0);assert.equal(f.service.pending.requestId,id);
+ f.callbacks.get('accounts/alice/public')({val:()=>({...f.saved,revision:1,credits:490,receipts:{[id]:1}})});
+ assert.equal(f.service.latest.credits,490);assert.equal(f.service.pending,null);f.service.dispose();
+});
+test('already-known receipt can settle an original pending command without POST during quota cooldown',async()=>{
+ const guard=createQuotaGuard({storage:memory()});let calls=0;
+ const f=fixture({quotaGuard:guard,fetcher:async()=>{calls++;throw Error('should not POST');}});await f.service.load();
+ f.service.latest={...f.saved,revision:1,receipts:{known:1}};f.service.pending={action:'daily',requestId:'known'};guard.observe(quota);
+ assert.equal((await f.service.execute('retry',{},0)).revision,1);assert.equal(calls,0);assert.equal(f.service.pending,null);f.service.dispose();
 });
