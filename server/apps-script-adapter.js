@@ -73,5 +73,10 @@ function verifyBackendRuntime(){
   if(!databaseRequest(path,'put',record,snapshot.etag).conflict)throw new Error('Stale CAS was accepted');
   const stored=databaseRequest(path).value;
   if(stored.game.credits!==990||stored.public.deck!==undefined||!planAction(stored,command,{now}).duplicate)throw new Error('Stored record mismatch');
-  console.log(JSON.stringify({verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true}));
+  const capped=planAction({...record,game:{...record.game,credits:25,bet:40}},{...command,payload:{bet:40}},{now,deck:serverDeck}).record;
+  if(capped.game.bet!==25||capped.game.credits!==0||capped.public.bet!==25)throw new Error('Stake cap failed');
+  const won={...next,game:{...next.game,phase:'win',win:20}};
+  const guessed=planAction(won,{action:'guess',payload:{choice:'big'},revision:1,requestId:'r-'+Utilities.getUuid()},{now:now+1000,card:()=>6}).record;
+  if(guessed.game.win!==40||guessed.game.doubles!==1)throw new Error('Direct guess failed');
+  console.log(JSON.stringify({verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true}));
 }

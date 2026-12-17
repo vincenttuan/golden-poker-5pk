@@ -40,13 +40,22 @@ function shuffledDeck() {
   return deck;
 }
 function freshState() {return {version:1,credits:1000,bet:10,phase:'ready',hand:[],deck:[],held:[false,false,false,false,false],win:0,result:null,rounds:0,doubles:0,doubleCard:null,doubleOutcome:null,lastDaily:''};}
+// Royal flush (250x) and five doubles (32x) must remain safe integers.
+const MAX_BET=Math.floor(Number.MAX_SAFE_INTEGER/8001);
+function nextBet(s,requested=s.bet){return Math.min(requested,s.credits,MAX_BET);}
+function adjustBet(s,current,delta){
+  const floor=Math.min(10,s.bet,s.credits);
+  return Math.min(s.credits,MAX_BET,Math.max(floor,current+delta));
+}
 function taiwanDate(now=Date.now()){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));}
 function claimDaily(s,now=Date.now()){const today=taiwanDate(now);return s.phase==='ready'&&s.lastDaily!==today?{...s,credits:s.credits+200,lastDaily:today}:s;}
 function normalizeState(s){return s?{...freshState(),...s,hand:s.hand||[],deck:s.deck||[],held:s.held||[false,false,false,false,false]}:null;}
-function deal(s,deck=shuffledDeck()) {
-  if(s.phase!=='ready'||s.credits<s.bet) return s;
+function deal(s,deck=shuffledDeck(),requested=s.bet) {
+  if(s.phase!=='ready'||s.credits<=0) return s;
+  if(!Number.isSafeInteger(requested)||requested<=0||requested>MAX_BET)throw new Error('Invalid bet');
+  const bet=nextBet(s,requested);
   if(deck.length!==52||new Set(deck).size!==52||deck.some(c=>!Number.isInteger(c)||c<0||c>51)) throw new Error('Invalid deck');
-  return {...s,credits:s.credits-s.bet,hand:deck.slice(0,5),deck:deck.slice(5),held:[false,false,false,false,false],phase:'holding',win:0,result:null,doubles:0,doubleCard:null,doubleOutcome:null};
+  return {...s,bet,credits:s.credits-bet,hand:deck.slice(0,5),deck:deck.slice(5),held:[false,false,false,false,false],phase:'holding',win:0,result:null,doubles:0,doubleCard:null,doubleOutcome:null};
 }
 function toggleHold(s,i) {if(s.phase!=='holding'||!Number.isInteger(i)||i<0||i>4)return s;return {...s,held:s.held.map((v,k)=>k===i?!v:v)};}
 function draw(s) {
@@ -57,7 +66,7 @@ function draw(s) {
 function collect(s) {return ['win','guess'].includes(s.phase)?{...s,credits:s.credits+s.win,win:0,phase:'ready'}:s;}
 function startDouble(s) {return s.phase==='win'&&s.doubles<5?{...s,phase:'guess',doubleCard:null,doubleOutcome:null}:s;}
 function guess(s,choice,card) {
-  if(s.phase!=='guess'||!['big','small'].includes(choice))return s;
+  if(!['win','guess'].includes(s.phase)||s.doubles>=5||!['big','small'].includes(choice))return s;
   if(card===undefined){const pool=Array.from({length:52},(_,i)=>i).filter(c=>c%13+2!==7);card=pool[randomInt(pool.length)];}
   if(!Number.isInteger(card)||card<0||card>51||card%13+2===7)throw new Error('Invalid double card');
   const rank=card%13+2;const actual=rank>=8&&rank<=13?'big':'small';const success=choice===actual;
@@ -65,7 +74,7 @@ function guess(s,choice,card) {
 }
 function validSaved(s) {
   if(!s||s.version!==1||!['ready','holding','win','guess'].includes(s.phase))return false;
-  if(!['credits','win','rounds','doubles'].every(k=>Number.isSafeInteger(s[k])&&s[k]>=0)||s.doubles>5||s.bet!==10)return false;
+  if(!['credits','win','rounds','doubles'].every(k=>Number.isSafeInteger(s[k])&&s[k]>=0)||s.doubles>5||!Number.isSafeInteger(s.bet)||s.bet<=0||s.bet>MAX_BET)return false;
   if(!Array.isArray(s.hand)||![0,5].includes(s.hand.length)||!Array.isArray(s.deck)||!Array.isArray(s.held)||s.held.length!==5||s.held.some(v=>typeof v!=='boolean'))return false;
   const cards=[...s.hand,...s.deck];if(cards.some(c=>!Number.isInteger(c)||c<0||c>51)||new Set(cards).size!==cards.length)return false;
   if(s.phase!=='ready'&&s.hand.length!==5)return false;
@@ -85,7 +94,10 @@ function validateCommand(c){
   const p=c.payload;
   if(!p||typeof p!=='object'||Array.isArray(p))fail('invalid-argument','操作資料錯誤。');
   const keys=Object.keys(p);
-  if(c.action==='draw'){
+  if(c.action==='deal'){
+    // Empty payload remains compatible with old clients and pending requests.
+    if(keys.length&&(keys.length!==1||keys[0]!=='bet'||!Number.isSafeInteger(p.bet)||p.bet<=0||p.bet>MAX_BET))fail('invalid-argument','押分必須是正整數，不能超過可處理範圍。');
+  }else if(c.action==='draw'){
     if(keys.length!==1||keys[0]!=='held'||!Array.isArray(p.held)||p.held.length!==5||p.held.some(v=>typeof v!=='boolean'))fail('invalid-argument','保牌資料錯誤。');
   }else if(c.action==='guess'){
     if(keys.length!==1||keys[0]!=='choice'||!['big','small'].includes(p.choice))fail('invalid-argument','請選擇大或小。');
@@ -95,7 +107,7 @@ function validateCommand(c){
 function publicState(record){
   const s=normalizeState(record.game),result=s.result;
   // Explicit allow-list: future private fields cannot leak through object spread.
-  return {version:2,credits:s.credits,bet:10,phase:s.phase,hand:s.hand,held:s.held,win:s.win,result,
+  return {version:2,credits:s.credits,bet:s.bet,phase:s.phase,hand:s.hand,held:s.held,win:s.win,result,
     rounds:s.rounds,doubles:s.doubles,doubleCard:s.doubleCard,doubleOutcome:s.doubleOutcome,lastDaily:s.lastDaily,
     revision:record.revision,updatedAt:record.updatedAt,receipts:record.acks||{},migrated:!!record.migration};
 }
@@ -103,7 +115,7 @@ function initializeRecord(legacy,now){
   let game=freshState(),migration=null;
   if(legacy){
     const s=normalizeState(legacy);
-    if(!validSaved(s)||s.credits>1e9||s.win>80000||typeof s.lastDaily!=='string'||(s.lastDaily&&!/^\d{4}-\d{2}-\d{2}$/.test(s.lastDaily)))fail('migration-required','舊存檔需要檢查，原資料已保留。');
+    if(!validSaved(s)||s.bet!==10||s.credits>1e9||s.win>80000||typeof s.lastDaily!=='string'||(s.lastDaily&&!/^\d{4}-\d{2}-\d{2}$/.test(s.lastDaily)))fail('migration-required','舊存檔需要檢查，原資料已保留。');
     // Prototype decks were browser-readable: never continue them as trusted games.
     const settlement=['win','guess'].includes(s.phase)?s.win:s.phase==='holding'?10:0;
     game={...game,credits:s.credits+settlement,rounds:s.rounds,lastDaily:s.lastDaily};
@@ -123,22 +135,25 @@ function planAction(record,command,env){
   if(record.lastActionAt&&env.now-record.lastActionAt<220)fail('rate-limited','操作太快，請稍候再試。');
   let s=normalizeState(record.game);
   if(!validSaved(s))fail('data-loss','雲端牌局需要檢查。');
-  const phases={deal:['ready'],draw:['holding'],collect:['win','guess'],double:['win'],guess:['guess'],daily:['ready']};
+  const phases={deal:['ready'],draw:['holding'],collect:['win','guess'],double:['win'],guess:['win','guess'],daily:['ready']};
   if(!phases[c.action].includes(s.phase))fail('failed-precondition','目前牌局不能執行這個操作。');
   if(c.action==='deal'){
-    if(s.credits<10)fail('failed-precondition','積分不足 10 分。');
-    s=deal(s,env.deck());
+    if(s.credits<=0)fail('failed-precondition','積分不足，請先領取每日獎勵。');
+    s=deal(s,env.deck(),c.payload.bet??s.bet);
   }else if(c.action==='draw')s=draw({...s,held:c.payload.held});
   else if(c.action==='collect')s=collect(s);
   else if(c.action==='double'){
-    if(s.doubles>=5)fail('failed-precondition','已比倍五次，請收分。');
+    if(s.doubles>=5)fail('failed-precondition','已比大小五次，請收分。');
     s=startDouble(s);
-  }else if(c.action==='guess')s=guess(s,c.payload.choice,env.card());
+  }else if(c.action==='guess'){
+    if(s.doubles>=5)fail('failed-precondition','已比大小五次，請收分。');
+    s=guess(s,c.payload.choice,env.card());
+  }
   else {
     if(s.lastDaily===taiwanDate(env.now))fail('already-claimed','今天已經領過 200 分。');
     s=claimDaily(s,env.now);
   }
-  if(!validSaved(s)||s.credits>1e9)fail('out-of-range','積分超過可處理範圍，請聯絡開發者。');
+  if(!validSaved(s))fail('out-of-range','積分超過可處理範圍，請聯絡開發者。');
   const revision=record.revision+1,receipts={...record.receipts},acks={...record.acks},order=[...(record.order||[])];
   receipts[c.requestId]={fingerprint,revision};acks[c.requestId]=revision;order.push(c.requestId);
   // Constant upper bound on receipt lookup/serialization/storage. Evicted replays
@@ -239,5 +254,10 @@ function verifyBackendRuntime(){
   if(!databaseRequest(path,'put',record,snapshot.etag).conflict)throw new Error('Stale CAS was accepted');
   const stored=databaseRequest(path).value;
   if(stored.game.credits!==990||stored.public.deck!==undefined||!planAction(stored,command,{now}).duplicate)throw new Error('Stored record mismatch');
-  console.log(JSON.stringify({verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true}));
+  const capped=planAction({...record,game:{...record.game,credits:25,bet:40}},{...command,payload:{bet:40}},{now,deck:serverDeck}).record;
+  if(capped.game.bet!==25||capped.game.credits!==0||capped.public.bet!==25)throw new Error('Stake cap failed');
+  const won={...next,game:{...next.game,phase:'win',win:20}};
+  const guessed=planAction(won,{action:'guess',payload:{choice:'big'},revision:1,requestId:'r-'+Utilities.getUuid()},{now:now+1000,card:()=>6}).record;
+  if(guessed.game.win!==40||guessed.game.doubles!==1)throw new Error('Direct guess failed');
+  console.log(JSON.stringify({verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true}));
 }

@@ -1,4 +1,4 @@
-import {freshState,normalizeState,validSaved,deal,draw,collect,startDouble,guess,claimDaily,taiwanDate} from '../dist/engine.js';
+import {MAX_BET,freshState,normalizeState,validSaved,deal,draw,collect,startDouble,guess,claimDaily,taiwanDate} from '../dist/engine.js';
 
 export class GameError extends Error {constructor(code,message){super(message);this.code=code;}}
 const fail=(code,message)=>{throw new GameError(code,message);};
@@ -10,7 +10,10 @@ export function validateCommand(c){
   const p=c.payload;
   if(!p||typeof p!=='object'||Array.isArray(p))fail('invalid-argument','操作資料錯誤。');
   const keys=Object.keys(p);
-  if(c.action==='draw'){
+  if(c.action==='deal'){
+    // Empty payload remains compatible with old clients and pending requests.
+    if(keys.length&&(keys.length!==1||keys[0]!=='bet'||!Number.isSafeInteger(p.bet)||p.bet<=0||p.bet>MAX_BET))fail('invalid-argument','押分必須是正整數，不能超過可處理範圍。');
+  }else if(c.action==='draw'){
     if(keys.length!==1||keys[0]!=='held'||!Array.isArray(p.held)||p.held.length!==5||p.held.some(v=>typeof v!=='boolean'))fail('invalid-argument','保牌資料錯誤。');
   }else if(c.action==='guess'){
     if(keys.length!==1||keys[0]!=='choice'||!['big','small'].includes(p.choice))fail('invalid-argument','請選擇大或小。');
@@ -20,7 +23,7 @@ export function validateCommand(c){
 export function publicState(record){
   const s=normalizeState(record.game),result=s.result;
   // Explicit allow-list: future private fields cannot leak through object spread.
-  return {version:2,credits:s.credits,bet:10,phase:s.phase,hand:s.hand,held:s.held,win:s.win,result,
+  return {version:2,credits:s.credits,bet:s.bet,phase:s.phase,hand:s.hand,held:s.held,win:s.win,result,
     rounds:s.rounds,doubles:s.doubles,doubleCard:s.doubleCard,doubleOutcome:s.doubleOutcome,lastDaily:s.lastDaily,
     revision:record.revision,updatedAt:record.updatedAt,receipts:record.acks||{},migrated:!!record.migration};
 }
@@ -28,7 +31,7 @@ export function initializeRecord(legacy,now){
   let game=freshState(),migration=null;
   if(legacy){
     const s=normalizeState(legacy);
-    if(!validSaved(s)||s.credits>1e9||s.win>80000||typeof s.lastDaily!=='string'||(s.lastDaily&&!/^\d{4}-\d{2}-\d{2}$/.test(s.lastDaily)))fail('migration-required','舊存檔需要檢查，原資料已保留。');
+    if(!validSaved(s)||s.bet!==10||s.credits>1e9||s.win>80000||typeof s.lastDaily!=='string'||(s.lastDaily&&!/^\d{4}-\d{2}-\d{2}$/.test(s.lastDaily)))fail('migration-required','舊存檔需要檢查，原資料已保留。');
     // Prototype decks were browser-readable: never continue them as trusted games.
     const settlement=['win','guess'].includes(s.phase)?s.win:s.phase==='holding'?10:0;
     game={...game,credits:s.credits+settlement,rounds:s.rounds,lastDaily:s.lastDaily};
@@ -48,22 +51,25 @@ export function planAction(record,command,env){
   if(record.lastActionAt&&env.now-record.lastActionAt<220)fail('rate-limited','操作太快，請稍候再試。');
   let s=normalizeState(record.game);
   if(!validSaved(s))fail('data-loss','雲端牌局需要檢查。');
-  const phases={deal:['ready'],draw:['holding'],collect:['win','guess'],double:['win'],guess:['guess'],daily:['ready']};
+  const phases={deal:['ready'],draw:['holding'],collect:['win','guess'],double:['win'],guess:['win','guess'],daily:['ready']};
   if(!phases[c.action].includes(s.phase))fail('failed-precondition','目前牌局不能執行這個操作。');
   if(c.action==='deal'){
-    if(s.credits<10)fail('failed-precondition','積分不足 10 分。');
-    s=deal(s,env.deck());
+    if(s.credits<=0)fail('failed-precondition','積分不足，請先領取每日獎勵。');
+    s=deal(s,env.deck(),c.payload.bet??s.bet);
   }else if(c.action==='draw')s=draw({...s,held:c.payload.held});
   else if(c.action==='collect')s=collect(s);
   else if(c.action==='double'){
-    if(s.doubles>=5)fail('failed-precondition','已比倍五次，請收分。');
+    if(s.doubles>=5)fail('failed-precondition','已比大小五次，請收分。');
     s=startDouble(s);
-  }else if(c.action==='guess')s=guess(s,c.payload.choice,env.card());
+  }else if(c.action==='guess'){
+    if(s.doubles>=5)fail('failed-precondition','已比大小五次，請收分。');
+    s=guess(s,c.payload.choice,env.card());
+  }
   else {
     if(s.lastDaily===taiwanDate(env.now))fail('already-claimed','今天已經領過 200 分。');
     s=claimDaily(s,env.now);
   }
-  if(!validSaved(s)||s.credits>1e9)fail('out-of-range','積分超過可處理範圍，請聯絡開發者。');
+  if(!validSaved(s))fail('out-of-range','積分超過可處理範圍，請聯絡開發者。');
   const revision=record.revision+1,receipts={...record.receipts},acks={...record.acks},order=[...(record.order||[])];
   receipts[c.requestId]={fingerprint,revision};acks[c.requestId]=revision;order.push(c.requestId);
   // Constant upper bound on receipt lookup/serialization/storage. Evicted replays

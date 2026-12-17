@@ -9,3 +9,11 @@
 .screen.is-processing .card-back{animation:pending-card 1s ease-in-out infinite}
 @keyframes pending-card{50%{filter:brightness(1.25)}}
 @media(prefers-reduced-motion:reduce){.screen.is-processing .card-back{animation:none}}
+
+.bet-adjust{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:6px;text-align:center}.bet-adjust small{font-size:11px;color:#d3c58f}.bet-adjust>div{display:flex;gap:5px}.bet-adjust button{flex:1;min-width:0;min-height:40px;padding:6px 2px;border:1px solid #a18c50;border-radius:5px;background:linear-gradient(#f0df9b,#a08b50);color:#292314;font-weight:900;font-size:16px;box-shadow:0 3px 0 #15130e}.bet-adjust button:active{transform:translateY(2px);box-shadow:0 1px 0 #15130e}.bet-adjust button:disabled{opacity:.4}.bet-adjust>span{font-size:9px;color:#bcb590;line-height:1.3}
+@media(max-width:520px){.bet-adjust button{font-size:14px;min-height:38px}.bet-adjust small{font-size:10px}.bet-adjust>span{font-size:8px}}
+
+/* Card selection is the only hold control; keep selected cards visibly raised. */
+.cards{padding-top:16px}.playing-card.is-held,.playing-card.is-held:not(:disabled):hover{transform:translateY(-16px);box-shadow:0 0 0 3px #f8d765,0 8px 20px #e7c24766}.playing-card:not(.is-held):not(:disabled):hover{transform:translateY(-3px)}
+.action-controls{grid-template-columns:1.15fr 1fr 1.5fr 1.5fr}.deck-divider{padding-top:0}
+@media(max-width:480px){.action-controls{grid-template-columns:1.2fr 1fr 1.5fr 1.3fr}.playing-card.is-held,.playing-card.is-held:not(:disabled):hover{transform:translateY(-13px)}}

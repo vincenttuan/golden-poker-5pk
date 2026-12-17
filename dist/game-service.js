@@ -1,10 +1,10 @@
-import {freshState,normalizeState,validSaved,deal,draw,collect,startDouble,guess,claimDaily,shuffledDeck} from './engine.js';
+import {freshState,normalizeState,validSaved,deal,draw,collect,startDouble,guess,claimDaily,shuffledDeck} from './engine.js?v=2.1.0';
 
 // Transport-neutral action contract. UI never submits a balance or a winning hand.
 // Only the isolated local preview executes this reducer; production uses secure-service.js.
 export function reduceAction(current,action,payload={},random={}) {
   let s=normalizeState(current); if(!validSaved(s))throw new Error('存檔格式異常，請聯絡開發者。');
-  if(action==='deal')return deal(s,random.deck);
+  if(action==='deal')return deal(s,random.deck,payload.bet??s.bet);
   if(action==='draw'){
     if(!Array.isArray(payload.held)||payload.held.length!==5||payload.held.some(v=>typeof v!=='boolean'))throw new Error('保牌資料錯誤。');
     return draw({...s,held:payload.held});

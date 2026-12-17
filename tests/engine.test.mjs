@@ -7,7 +7,7 @@ for(const [expected,hand] of cases)test(`牌型 ${expected}`,()=>assert.equal(ev
 test('A 不能跨接 KA234',()=>assert.equal(evaluate([c(13),c(14,1),c(2,2),c(3,3),c(4)]).id,'none'));
 test('同花大順不重複計獎',()=>assert.equal(evaluate([8,9,10,11,12]).multiplier,250));
 test('首次 1000、發牌扣 10、不能重複扣',()=>{let s=deal(freshState());assert.equal(s.credits,990);assert.equal(s.bet,10);assert.deepEqual(deal(s),s);});
-test('不足 10 分不可發牌',()=>{const s={...freshState(),credits:9};assert.deepEqual(deal(s),s);});
+test('不足 10 分押剩餘積分，零分不可發牌',()=>{const s={...freshState(),credits:9};const d=deal(s);assert.equal(d.bet,9);assert.equal(d.credits,0);assert.equal(d.phase,'holding');const zero={...s,credits:0};assert.deepEqual(deal(zero),zero);});
 test('保留的牌不變、棄牌不再抽到、只換一次',()=>{let s=deal(freshState(),Array.from({length:52},(_,i)=>i));s=toggleHold(s,0);const next=draw(s);assert.deepEqual(next.hand,[0,5,6,7,8]);assert.deepEqual(draw(next),next);assert.equal(new Set([...next.hand,...next.deck]).size,48);for(const discarded of [1,2,3,4])assert.ok(!next.hand.includes(discarded)&&!next.deck.includes(discarded));});
 test('全部保留皇家同花順，2500 入帳一次',()=>{const hand=[8,9,10,11,12],deck=[...hand,...Array.from({length:52},(_,i)=>i).filter(i=>!hand.includes(i))];let s=deal(freshState(),deck);s=draw({...s,held:[true,true,true,true,true]});assert.equal(s.win,2500);assert.equal(s.credits,990);s=collect(s);assert.equal(s.credits,3490);assert.equal(s.win,0);assert.equal(collect(s).credits,3490);});
 test('比倍 A 為小、K 為大、排除 7',()=>{const s={...freshState(),phase:'win',win:30};assert.equal(guess(startDouble(s),'small',c(14)).win,60);assert.equal(guess(startDouble(s),'big',c(13)).win,60);assert.equal(guess(startDouble(s),'small',c(13)).win,0);assert.throws(()=>guess(startDouble(s),'small',c(7)));});

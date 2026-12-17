@@ -2,7 +2,7 @@
 
 ## 信任邊界
 
-GitHub Pages 只負責登入、保牌選擇、動畫與音效。Apps Script 以 Google 官方 accounts:lookup 驗證 Firebase ID token，再核對專案、UID、到期時間及 Google 登入來源。每次扣分、發牌、換牌、比倍、收分與每日獎勵均在後端計算。瀏覽器不能送入積分、牌組、時間或玩家 UID。
+GitHub Pages 只負責登入、保牌選擇、動畫與音效。Apps Script 以 Google 官方 accounts:lookup 驗證 Firebase ID token，再核對專案、UID、到期時間及 Google 登入來源。每次扣分、發牌、換牌、比倍、收分與每日獎勵均在後端計算。瀏覽器不能送入餘額、牌組、時間或玩家 UID。可在 deal 命令附上正整數 bet；後端以自己的餘額取 min，並將實際押分鎖定在該局，換牌與比倍不可修改。
 
 Firebase `accounts/{uid}` 為單一帳號的原子更新範圍：`game` 保留私密牌組，`public` 只含已翻開的牌與顯示欄位。用明確 allow-list 建立 public，不直接展開 private。規則拒絕全部客戶端寫入，只讓經驗證的 Google 玩家讀取自己的 public。舊版 players、後端測試資料、其他帳號和父層全都不可讀。
 
@@ -43,3 +43,9 @@ Apps Script 仍有平台容量上限。2026-12-17 查閱官方文件：一般 Gm
 `npm run test:rules` 對隔離的 RTDB Emulator 執行 88 個權限斷言：自己公開資料可讀、他人與私牌不可讀、所有前端寫入/刪除/根節點多路更新不可行。部署前另執行 Apps Script `verifyBackendRuntime` 驗證實際 OAuth、ETag、拒絕過期寫入與回執行為。
 
 參考：[Firebase 條件更新](https://firebase.google.com/docs/database/rest/save-data#section-conditional-requests)、[Apps Script 配額](https://developers.google.com/apps-script/guides/services/quotas)。
+
+## 可調押分（2.1.0）
+
+＋10／－10只改本機待發牌金額，不新增後端請求。deal 把押分、扣分、牌組與回執一次原子提交；public.bet 是本局／上局實際押分，準備下一局時 UI 顯示 min(bet, credits)。發牌後即使餘額為 0，本局仍以已扣款押分計算獎金。正常按鍵下限 10，若上局或餘額低於 10 則保留較小值；不足額不取整十。最大押分以 JavaScript 安全整數除以最高 8,000 倍獎金預留界線，避免計算失真。舊有 10 分牌局與未確認操作仍可接續，不重設帳號。
+
+贏牌後可直接送 guess（大／小），同一次原子提交完成抽牌及結算，不需先送 double，因此每次挑戰少一個 API 往返。後端只接受 win/guess 狀態，最多五次；舊版 double 命令保留以接續尚未完成操作。保牌只用牌面按鈕，上移與金框即時回饋，不新增資料庫請求。

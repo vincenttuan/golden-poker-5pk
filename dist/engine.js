@@ -39,13 +39,22 @@ export function shuffledDeck() {
   return deck;
 }
 export function freshState() {return {version:1,credits:1000,bet:10,phase:'ready',hand:[],deck:[],held:[false,false,false,false,false],win:0,result:null,rounds:0,doubles:0,doubleCard:null,doubleOutcome:null,lastDaily:''};}
+// Royal flush (250x) and five doubles (32x) must remain safe integers.
+export const MAX_BET=Math.floor(Number.MAX_SAFE_INTEGER/8001);
+export function nextBet(s,requested=s.bet){return Math.min(requested,s.credits,MAX_BET);}
+export function adjustBet(s,current,delta){
+  const floor=Math.min(10,s.bet,s.credits);
+  return Math.min(s.credits,MAX_BET,Math.max(floor,current+delta));
+}
 export function taiwanDate(now=Date.now()){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));}
 export function claimDaily(s,now=Date.now()){const today=taiwanDate(now);return s.phase==='ready'&&s.lastDaily!==today?{...s,credits:s.credits+200,lastDaily:today}:s;}
 export function normalizeState(s){return s?{...freshState(),...s,hand:s.hand||[],deck:s.deck||[],held:s.held||[false,false,false,false,false]}:null;}
-export function deal(s,deck=shuffledDeck()) {
-  if(s.phase!=='ready'||s.credits<s.bet) return s;
+export function deal(s,deck=shuffledDeck(),requested=s.bet) {
+  if(s.phase!=='ready'||s.credits<=0) return s;
+  if(!Number.isSafeInteger(requested)||requested<=0||requested>MAX_BET)throw new Error('Invalid bet');
+  const bet=nextBet(s,requested);
   if(deck.length!==52||new Set(deck).size!==52||deck.some(c=>!Number.isInteger(c)||c<0||c>51)) throw new Error('Invalid deck');
-  return {...s,credits:s.credits-s.bet,hand:deck.slice(0,5),deck:deck.slice(5),held:[false,false,false,false,false],phase:'holding',win:0,result:null,doubles:0,doubleCard:null,doubleOutcome:null};
+  return {...s,bet,credits:s.credits-bet,hand:deck.slice(0,5),deck:deck.slice(5),held:[false,false,false,false,false],phase:'holding',win:0,result:null,doubles:0,doubleCard:null,doubleOutcome:null};
 }
 export function toggleHold(s,i) {if(s.phase!=='holding'||!Number.isInteger(i)||i<0||i>4)return s;return {...s,held:s.held.map((v,k)=>k===i?!v:v)};}
 export function draw(s) {
@@ -56,7 +65,7 @@ export function draw(s) {
 export function collect(s) {return ['win','guess'].includes(s.phase)?{...s,credits:s.credits+s.win,win:0,phase:'ready'}:s;}
 export function startDouble(s) {return s.phase==='win'&&s.doubles<5?{...s,phase:'guess',doubleCard:null,doubleOutcome:null}:s;}
 export function guess(s,choice,card) {
-  if(s.phase!=='guess'||!['big','small'].includes(choice))return s;
+  if(!['win','guess'].includes(s.phase)||s.doubles>=5||!['big','small'].includes(choice))return s;
   if(card===undefined){const pool=Array.from({length:52},(_,i)=>i).filter(c=>c%13+2!==7);card=pool[randomInt(pool.length)];}
   if(!Number.isInteger(card)||card<0||card>51||card%13+2===7)throw new Error('Invalid double card');
   const rank=card%13+2;const actual=rank>=8&&rank<=13?'big':'small';const success=choice===actual;
@@ -64,7 +73,7 @@ export function guess(s,choice,card) {
 }
 export function validSaved(s) {
   if(!s||s.version!==1||!['ready','holding','win','guess'].includes(s.phase))return false;
-  if(!['credits','win','rounds','doubles'].every(k=>Number.isSafeInteger(s[k])&&s[k]>=0)||s.doubles>5||s.bet!==10)return false;
+  if(!['credits','win','rounds','doubles'].every(k=>Number.isSafeInteger(s[k])&&s[k]>=0)||s.doubles>5||!Number.isSafeInteger(s.bet)||s.bet<=0||s.bet>MAX_BET)return false;
   if(!Array.isArray(s.hand)||![0,5].includes(s.hand.length)||!Array.isArray(s.deck)||!Array.isArray(s.held)||s.held.length!==5||s.held.some(v=>typeof v!=='boolean'))return false;
   const cards=[...s.hand,...s.deck];if(cards.some(c=>!Number.isInteger(c)||c<0||c>51)||new Set(cards).size!==cards.length)return false;
   if(s.phase!=='ready'&&s.hand.length!==5)return false;

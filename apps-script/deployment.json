@@ -4,12 +4,13 @@
   "projectId": "golden-5pk-vincenttuan",
   "status": "enabled-and-verified",
   "enabled": true,
-  "unitTestsPassed": 41,
+  "unitTestsPassed": 50,
   "rulesAssertionsPassed": 88,
   "localUIVerified": [
-    "deal deducts 10",
-    "hold feedback immediate",
-    "draw preserves held card",
+    "+10/-10 selection; 20-point deal deducts 20",
+    "stake locked during hand; next round carries 20",
+    "click card raises it and adds gold outline; click again releases",
+    "separate hold and double buttons removed",
     "console has no errors"
   ],
   "runtimeVerified": true,
@@ -19,7 +20,7 @@
   "googlePlayerFlowVerified": true,
   "deploymentId": "AKfycbxLuEkmcAxDevH_zPYgKI8zGPwfvq-aRVWHLDCewKAnhlRjJ2xDGR6V8HxQvhJJhQM0bQ",
   "url": "https://script.google.com/macros/s/AKfycbxLuEkmcAxDevH_zPYgKI8zGPwfvq-aRVWHLDCewKAnhlRjJ2xDGR6V8HxQvhJJhQM0bQ/exec",
-  "appsScriptVersion": 2,
+  "appsScriptVersion": 3,
   "runtimeVerifiedOn": "2026-12-17",
   "verifiedOn": "2026-12-17",
   "pagesSourceCommit": "0dab38d24c8b278bde8fedcc9c7c651ad83f1d5a",
@@ -36,5 +37,13 @@
     "browser console no errors",
     "unauthenticated API requests rejected",
     "private database roots denied"
+  ],
+  "appVersion": "2.1.0",
+  "sourceSha256": "6f90c5b08d71329c10f3839626e268fca7e111945009ba9e712aba4d0f7858c8",
+  "runtimeChecks": [
+    "ETag stale write rejected",
+    "duplicate receipt safe",
+    "requested 40 with balance 25 caps stake to 25",
+    "direct guess from win doubles 20 to 40"
   ]
 }
