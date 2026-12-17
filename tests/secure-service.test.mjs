@@ -23,7 +23,7 @@ test('timeout retains exact command and retry cannot issue a new debit',async()=
   const bodies=[];const f=fixture(async(_u,o)=>{bodies.push(JSON.parse(o.body).command);return new Promise(()=>{});},5);
   await f.service.load();await assert.rejects(f.service.execute('deal',{},0),{code:'timeout'});const first={...f.service.pending};
   const pending=f.service.execute('daily',{},99);await new Promise(r=>setTimeout(r,0));
-  f.emit({...f.saved,credits:990,revision:1,receipts:{[first.requestId]:1}});await pending;assert.deepEqual(bodies,[first,first]);f.service.dispose();
+  f.emit({...f.saved,credits:990,revision:1,receipts:{[first.requestId]:1}});await pending;assert.deepEqual(bodies.filter(c=>c.action!=='init'),[first,first]);f.service.dispose();
 });
 test('late HTTP/old snapshots cannot rewind another-tab state',async()=>{
   let resolve;const f=fixture(()=>new Promise(r=>resolve=r));await f.service.load();const promise=f.service.execute('deal',{},0);await new Promise(r=>setTimeout(r,0));

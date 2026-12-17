@@ -21,7 +21,7 @@ function verifyPlayer(idToken){
   if(!user||user.disabled||!user.emailVerified||!user.providerUserInfo?.some(p=>p.providerId==='google.com')||!/^[A-Za-z0-9_-]{1,128}$/.test(user.localId))throw new GameError('unauthenticated','請使用已驗證的 Google 帳號。');
   const claims=JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(idToken.split('.')[1])).getDataAsString());
   if(claims.aud!==PROJECT_ID||claims.iss!=='https://securetoken.google.com/'+PROJECT_ID||claims.sub!==user.localId||claims.exp*1000<=Date.now()||claims.firebase?.sign_in_provider!=='google.com')throw new GameError('unauthenticated','登入來源不正確。');
-  return user.localId;
+  return {uid:user.localId,displayName:user.displayName,photoURL:user.photoUrl};
 }
 function serverRandom(max){
   const secret=drawSecret||(drawSecret=PropertiesService.getScriptProperties().getProperty('DRAW_SECRET'));
@@ -39,12 +39,16 @@ function doPost(event){
     if(!payload||typeof payload!=='object'||Array.isArray(payload)||Object.keys(payload).some(k=>!['idToken','command'].includes(k)))throw new GameError('invalid-argument','請求格式錯誤。');
     const command=validateCommand(payload.command);
     if(PropertiesService.getScriptProperties().getProperty('GAME_ENABLED')!=='true')throw new GameError('maintenance','安全升級中，請稍後再試。');
-    const uid=verifyPlayer(payload.idToken);
+    const player=verifyPlayer(payload.idToken),uid=player.uid;
     const store={read:id=>databaseRequest('/accounts/'+id),legacy:id=>databaseRequest('/players/'+id).value,
       compareAndSet:(id,etag,value)=>{if(!etag)throw new GameError('unavailable','無法確認存檔版本。');return !databaseRequest('/accounts/'+id,'put',value,etag).conflict;}};
     let deck,card;
     const env={now:Date.now(),deck:()=>deck||(deck=serverDeck()),card:()=>{if(card===undefined){const pool=Array.from({length:52},(_,i)=>i).filter(c=>c%13+2!==7);card=pool[serverRandom(pool.length)];}return card;}};
-    return jsonResponse({ok:true,state:applyCommand(store,uid,command,env)});
+    const state=applyCommand(store,uid,command,env);
+    // The private account commits first, so realtime game acknowledgement does
+    // not wait for the ranking projection. A projection failure never rolls back a hand.
+    try{publishLeaderboard({read:id=>databaseRequest('/leaderboard/'+id),compareAndSet:(id,etag,value)=>!databaseRequest('/leaderboard/'+id,'put',value,etag).conflict},player,state);}catch(e){console.warn('Ranking projection deferred; next action or login repairs it.');}
+    return jsonResponse({ok:true,state});
   }catch(error){return jsonResponse({ok:false,error:{code:error instanceof GameError?error.code:'unavailable',message:error instanceof GameError?error.message:'連線暫時異常，請重試原操作。'}});}
 }
 function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2});}
@@ -81,6 +85,12 @@ function verifyBackendRuntime(){
   const royal=draw({...next.game,hand:[8,9,10,11,12],held:Array(5).fill(true),bet:10});
   if(royal.win!==10000||royal.result.multiplier!==1000)throw new Error('Royal payout failed');
   const multipliers=PAYTABLE.map(p=>p.multiplier);
-  if(JSON.stringify(multipliers)!=='[1000,100,40,10,7,5,3,2,1]')throw new Error('Payout table mismatch');
-  console.log(JSON.stringify({verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,multipliers}));
+  if(JSON.stringify(multipliers)!=='[1000,100,40,10,7,5,33,3,2,1]')throw new Error('Payout table mismatch');
+  const threes=draw({...next.game,hand:[1,14,27,6,24],held:Array(5).fill(true),bet:10});
+  if(threes.win!==330||threes.result.id!=='threeThrees')throw new Error('Three threes payout failed');
+  const rankPath=path+'-ranking',rankStore={read:()=>databaseRequest(rankPath),compareAndSet:(_id,etag,value)=>!databaseRequest(rankPath,'put',value,etag).conflict};
+  publishLeaderboard(rankStore,{uid:'runtime-check',displayName:'Runtime check'},{credits:330,revision:3});
+  publishLeaderboard(rankStore,{uid:'runtime-check'},{credits:990,revision:1});
+  if(databaseRequest(rankPath).value.credits!==330)throw new Error('Ranking stale protection failed');
+  console.log(JSON.stringify({rankingVerified:true,verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,threeThreesWin:threes.win,multipliers}));
 }

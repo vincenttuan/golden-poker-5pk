@@ -1,4 +1,4 @@
-import {normalizeState} from './engine.js?v=2.2.1';
+import {normalizeState} from './engine.js?v=2.3.0';
 const error=(code,message)=>Object.assign(new Error(message),{code});
 export class ScriptGameService {
   constructor(api,db,user,{fetcher=(...args)=>globalThis.fetch(...args),storage=globalThis.sessionStorage,timeout=20000}={}){
@@ -25,8 +25,15 @@ export class ScriptGameService {
   clearPending(){this.pending=null;try{this.storage?.removeItem(this.key);}catch{}}
   async load(){
     const [saved]=await Promise.all([this.ready,this.statusReady]);
-    if(saved)return this.latest;
+    if(saved){if(!this.pending)void this.syncRankingProfile();return this.latest;}
     return this.execute('init',{},0);
+  }
+  async syncRankingProfile(){
+    // Refresh verified Google profile and ranking after login without delaying
+    // gameplay, creating a pending command, or accepting a client score.
+    try{if(!this.enabled||!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(this.status.apiUrl||''))return;const idToken=await this.user.getIdToken();if(this.closed)return;
+      await this.fetcher(this.status.apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},credentials:'omit',redirect:'follow',body:JSON.stringify({idToken,command:{action:'init',payload:{},revision:0,requestId:'r-'+crypto.randomUUID()}})});
+    }catch{}
   }
   subscribe(callback){this.listeners.add(callback);return ()=>this.listeners.delete(callback);}
   dispose(){this.closed=true;this.stop?.();this.stopStatus?.();this.listeners.clear();this.waiters.clear();}

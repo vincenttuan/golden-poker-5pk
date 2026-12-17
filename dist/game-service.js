@@ -1,4 +1,4 @@
-import {freshState,normalizeState,validSaved,deal,draw,collect,startDouble,guess,claimDaily,shuffledDeck} from './engine.js?v=2.2.1';
+import {freshState,normalizeState,validSaved,deal,draw,collect,startDouble,guess,claimDaily,shuffledDeck} from './engine.js?v=2.3.0';
 
 // Transport-neutral action contract. UI never submits a balance or a winning hand.
 // Only the isolated local preview executes this reducer; production uses secure-service.js.

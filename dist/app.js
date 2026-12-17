@@ -1,14 +1,18 @@
-import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.2.1';
-import {ArcadeSound} from './sound.js?v=2.2.1';
-import {cardMarkup} from './cards.js?v=2.2.1';
-import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.2.1';
+import {setupLeaderboard} from './leaderboard.js?v=2.3.0';
+import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.3.0';
+import {ArcadeSound} from './sound.js?v=2.3.0';
+import {cardMarkup} from './cards.js?v=2.3.0';
+import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.3.0';
 
 const $=id=>document.getElementById(id);const renderedHTML=new Map();const html=(id,value)=>{if(renderedHTML.get(id)!==value){$(id).innerHTML=value;renderedHTML.set(id,value);}};const number=n=>n.toLocaleString('en-US');
 const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null,draftBet=null;
+let rankAPI=null,rankDB=null,stopRanking=null;
+const leaderboard=setupLeaderboard({document,onVisibility:()=>syncRanking()});
+function syncRanking(){stopRanking?.();stopRanking=null;if(!leaderboard.open||document.hidden||!user||!rankAPI)return;stopRanking=rankAPI.onValue(rankAPI.query(rankAPI.ref(rankDB,'leaderboard'),rankAPI.orderByChild('credits'),rankAPI.limitToLast(100)),snapshot=>leaderboard.update(snapshot.val()),()=>leaderboard.update(null,'排行榜暫時無法讀取，請關閉後重試。'));}
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let collectionPreview=null,collectionController=null;
 let preferences={};try{preferences=JSON.parse(localStorage.getItem('5pk-preferences')||'{}');}catch{}
-sound.enabled=preferences.sound!==false;sound.volume=typeof preferences.volume==='number'?Math.max(0,Math.min(1,preferences.volume)):.32;
+sound.enabled=preferences.sound!==false;sound.musicEnabled=preferences.music??sound.enabled;sound.volume=typeof preferences.volume==='number'?Math.max(0,Math.min(1,preferences.volume)):.32;
 if(preferences.crt===false)$('screen').classList.remove('crt');
 const account=document.createElement('div');account.className='account-bar';account.innerHTML='<span class="account-name" id="accountName">正在連接遊戲…</span><div class="account-buttons"><button id="retryButton" hidden>確認上次操作</button><button id="dailyButton" disabled>每日領取 ＋200</button><button id="loginButton" disabled>Google 登入</button><button id="logoutButton" hidden>登出</button></div>';
 document.querySelector('.marquee').after(account);
@@ -19,8 +23,9 @@ document.querySelector('.dialog-body ol').innerHTML='<li><b>Google 登入：</b>
 document.querySelectorAll('.dialog-body p')[2].textContent='每日可領 200 分，依台灣時間 00:00 換日，每帳號每天一次。進度儲存在 Firebase，重新登入會接續原牌局。此為復古風格重現，使用原創合成音效與範例倍率。';
 document.querySelector('.shortcut').textContent='鍵盤：1–5 選擇不要的牌 · Space 開始／換牌 · C 收分 · ← 小 · → 大 · M 音效';
 
-function savePreferences(){try{localStorage.setItem('5pk-preferences',JSON.stringify({sound:sound.enabled,volume:sound.volume,crt:$('screen').classList.contains('crt')}));}catch{}}
-function renderSound(){ $('soundButton').setAttribute('aria-pressed',String(sound.enabled));$('soundButton').querySelector('span').textContent=`音效 ${sound.enabled?'開':'關'}`;$('volume').value=Math.round(sound.volume*100);$('volumeValue').value=`${Math.round(sound.volume*100)}%`;$('crtButton').setAttribute('aria-pressed',String($('screen').classList.contains('crt')));}
+function savePreferences(){try{localStorage.setItem('5pk-preferences',JSON.stringify({sound:sound.enabled,music:sound.musicEnabled,volume:sound.volume,crt:$('screen').classList.contains('crt')}));}catch{}}
+sound.onMusicState=status=>{const labels={playing:'播放中',paused:'已暫停',waiting:'點擊畫面開始',off:'已關閉'};$('musicButton').title='背景音樂：'+labels[status];$('musicButton').setAttribute('aria-label','背景音樂：'+labels[status]);$('musicButton').dataset.state=status;};
+function renderSound(){ $('musicButton').setAttribute('aria-pressed',String(sound.musicEnabled));$('musicButton').querySelector('span').textContent=`音樂 ${sound.musicEnabled?'開':'關'}`;sound.syncMusic(); $('soundButton').setAttribute('aria-pressed',String(sound.enabled));$('soundButton').querySelector('span').textContent=`音效 ${sound.enabled?'開':'關'}`;$('volume').value=Math.round(sound.volume*100);$('volumeValue').value=`${Math.round(sound.volume*100)}%`;$('crtButton').setAttribute('aria-pressed',String($('screen').classList.contains('crt')));}
 function message(){
   if(notification)return notification;
   if(collectionPreview)return [collectionPreview.win>0?'得分轉入 CREDIT':'正在確認收分…',`收分速度 ×${collectionPreview.speed}・${collectionPreview.win>0?'得分減少，積分增加':'確認完成即可繼續遊戲'}`];
@@ -128,25 +133,26 @@ $('retryButton').onclick=()=>execute('retry');
 $('betDown').onclick=()=>changeBet(-10);$('betUp').onclick=()=>changeBet(10);
 $('startButton').onclick=start;$('collectButton').onclick=()=>execute('collect');$('smallButton').onclick=()=>execute('guess',{choice:'small'});$('bigButton').onclick=()=>execute('guess',{choice:'big'});$('dailyButton').onclick=()=>execute('daily');
 $('soundButton').onclick=async()=>{sound.enabled=!sound.enabled;await sound.unlock();sound.play('button');savePreferences();renderSound();};
+$('musicButton').onclick=async()=>{sound.musicEnabled=!sound.musicEnabled;if(sound.musicEnabled)await sound.unlock();savePreferences();renderSound();};
 $('crtButton').onclick=()=>{$('screen').classList.toggle('crt');savePreferences();renderSound();};
 $('helpButton').onclick=()=>{$('helpDialog').showModal();};$('closeHelp').onclick=()=>{$('helpDialog').close();};$('helpDialog').addEventListener('click',e=>{if(e.target===$('helpDialog')){const b=$('helpDialog').getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)$('helpDialog').close();}});
 $('volume').oninput=e=>{sound.volume=Number(e.target.value)/100;savePreferences();renderSound();};$('testSound').onclick=async()=>{sound.enabled=true;await sound.unlock();sound.play('win');savePreferences();renderSound();};
 $('fullscreenButton').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else notify('此瀏覽器未提供全螢幕','可使用瀏覽器選單隱藏工具列');}catch{notify('無法進入全螢幕','可繼續在目前視窗遊玩');}};
-document.addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||($('helpDialog').open||$('loginDialog').open)||['INPUT','TEXTAREA','SELECT','BUTTON'].includes(document.activeElement?.tagName))return;const key=e.key.toLowerCase();if(/^[1-5]$/.test(key)){e.preventDefault();selectDiscard(Number(key)-1);}else if(key===' '){e.preventDefault();start();}else if(key==='c')$('collectButton').click();else if(key==='arrowleft'){e.preventDefault();$('smallButton').click();}else if(key==='arrowright'){e.preventDefault();$('bigButton').click();}else if(key==='m')$('soundButton').click();});
-document.addEventListener('pointerdown',()=>{void sound.unlock();},{once:true});
+document.addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||($('helpDialog').open||$('loginDialog').open||$('leaderboardDialog').open)||['INPUT','TEXTAREA','SELECT','BUTTON'].includes(document.activeElement?.tagName))return;const key=e.key.toLowerCase();if(/^[1-5]$/.test(key)){e.preventDefault();selectDiscard(Number(key)-1);}else if(key===' '){e.preventDefault();start();}else if(key==='c')$('collectButton').click();else if(key==='arrowleft'){e.preventDefault();$('smallButton').click();}else if(key==='arrowright'){e.preventDefault();$('bigButton').click();}else if(key==='m')$('soundButton').click();});
+document.addEventListener('pointerdown',()=>{void sound.unlock();});document.addEventListener('keydown',()=>{void sound.unlock();},{once:true});
 function skipCollection(){if(collectionPreview){collectionController?.abort();collectionPreview={...collectionPreview,credits:collectionPreview.credits+collectionPreview.win,win:0};render();}}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)skipCollection();else render();});window.addEventListener('pagehide',skipCollection);window.addEventListener('resize',()=>{render();});setInterval(()=>{if(!busy)render();},30000);
+document.addEventListener('visibilitychange',()=>{sound.syncMusic();syncRanking();if(document.hidden)skipCollection();else render();});window.addEventListener('pagehide',()=>{skipCollection();sound.stopMusic();});window.addEventListener('resize',()=>{render();});setInterval(()=>{if(!busy)render();},30000);
 renderSound();render();
 
 async function boot(){
   if(document.documentElement.dataset.localPreview==='true'){
-    const {LocalPreviewService}=await import('./game-service.js?v=2.2.1');service=new LocalPreviewService();state=await service.load();user={displayName:'本機預覽・不連接帳號'};connected=true;$('logoutButton').hidden=true;render();return;
+    const {LocalPreviewService}=await import('./game-service.js?v=2.3.0');service=new LocalPreviewService();state=await service.load();user={displayName:'本機預覽・不連接帳號'};connected=true;$('logoutButton').hidden=true;leaderboard.session({uid:'preview'});leaderboard.update({preview:{name:'本機預覽',credits:1000},other:{name:'範例玩家',credits:1000},third:{name:'範例玩家 2',credits:500}});render();return;
   }
   const {initializeApp}=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js');
   const authAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js');
   const databaseAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js');
-  const {firebaseConfig}=await import('./firebase-config.js');const {ScriptGameService}=await import('./secure-service.js?v=2.2.1');
-  const app=initializeApp(firebaseConfig),auth=authAPI.getAuth(app),db=databaseAPI.getDatabase(app);auth.languageCode='zh-TW';
+  const {firebaseConfig}=await import('./firebase-config.js');const {ScriptGameService}=await import('./secure-service.js?v=2.3.0');
+  const app=initializeApp(firebaseConfig),auth=authAPI.getAuth(app),db=databaseAPI.getDatabase(app);auth.languageCode='zh-TW';rankAPI=databaseAPI;rankDB=db;
   databaseAPI.onValue(databaseAPI.ref(db,'.info/connected'),snapshot=>{connected=snapshot.val()===true;render();});
   $('loginButton').disabled=false;$('welcomeLogin').disabled=false;$('accountName').textContent='登入，接續你的遊戲';
   let loginPending=false;
@@ -164,7 +170,7 @@ async function boot(){
   $('laterLogin').onclick=()=>{$('loginDialog').close();};
   $('logoutButton').onclick=async()=>{if(busy)return;await authAPI.signOut(auth);};
   authAPI.onAuthStateChanged(auth,async nextUser=>{
-    const token=++animationId;collectionController?.abort();collectionController=null;collectionPreview=null;service?.dispose?.();unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();draftBet=null;busy=false;masked.clear();pendingState=null;notification=null;render();
+    const token=++animationId;collectionController?.abort();collectionController=null;collectionPreview=null;service?.dispose?.();unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();draftBet=null;busy=false;masked.clear();pendingState=null;notification=null;leaderboard.session(user);syncRanking();render();
     if(!user){$('accountName').textContent='登入，接續你的遊戲';$('loginStatus').textContent='按下 Google 登入即可開始，遊戲進度會自動儲存。';showLogin();return;}
     if($('loginDialog').open)$('loginDialog').close();
     const currentService=new ScriptGameService(databaseAPI,db,user);

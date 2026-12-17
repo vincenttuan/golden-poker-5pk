@@ -4,8 +4,8 @@
   "projectId": "golden-5pk-vincenttuan",
   "status": "enabled-and-verified",
   "enabled": true,
-  "unitTestsPassed": 59,
-  "rulesAssertionsPassed": 88,
+  "unitTestsPassed": 66,
+  "rulesAssertionsPassed": 118,
   "localUIVerified": [
     "+10/-10 selection; 20-point deal deducts 20",
     "stake locked during hand; next round carries 20",
@@ -19,7 +19,10 @@
     "slow confirmation keeps next round locked after visual count ends",
     "failed 100-point collection restores credits 1000 / WIN 100",
     "visible v2.2.0 footer",
-    "v2.2.1 displays all nine updated multipliers"
+    "v2.2.1 displays all nine updated multipliers",
+    "v2.3.0 visible with three threes 33x",
+    "music starts on gesture, keeps playing with sound effects off, independently toggles off",
+    "leaderboard competition ranks 1/1/3 and highlights current player"
   ],
   "runtimeVerified": true,
   "httpVerified": true,
@@ -28,7 +31,7 @@
   "googlePlayerFlowVerified": true,
   "deploymentId": "AKfycbxLuEkmcAxDevH_zPYgKI8zGPwfvq-aRVWHLDCewKAnhlRjJ2xDGR6V8HxQvhJJhQM0bQ",
   "url": "https://script.google.com/macros/s/AKfycbxLuEkmcAxDevH_zPYgKI8zGPwfvq-aRVWHLDCewKAnhlRjJ2xDGR6V8HxQvhJJhQM0bQ/exec",
-  "appsScriptVersion": 5,
+  "appsScriptVersion": 6,
   "runtimeVerifiedOn": "2026-12-17",
   "verifiedOn": "2026-12-17",
   "pagesSourceCommit": "0dab38d24c8b278bde8fedcc9c7c651ad83f1d5a",
@@ -48,14 +51,16 @@
     "v2.1: deal 1060 to 1040 at stake 20",
     "v2.1: pair of queens pays 20; direct big guess wins 40; collect to 1080"
   ],
-  "appVersion": "2.2.1",
-  "sourceSha256": "57a3c28ac3f3978ae7fdaa290fb1339e9f62e0e4de084238d356a5d361094cf4",
+  "appVersion": "2.3.0",
+  "sourceSha256": "4d00c078bd9b94418a4d5466128ab8842ff9579290f5438c697b2c91ba6e8f44",
   "runtimeChecks": [
     "ETag stale write rejected",
     "duplicate receipt safe",
     "requested 40 with balance 25 caps stake to 25",
     "direct guess from win doubles 20 to 40",
     "royal flush at stake 10 pays 10000",
-    "payout table 1000/100/40/10/7/5/3/2/1"
+    "payout table 1000/100/40/10/7/5/33/3/2/1",
+    "three threes at stake 10 pays 330",
+    "ranking projection rejects delayed older score"
   ]
 }

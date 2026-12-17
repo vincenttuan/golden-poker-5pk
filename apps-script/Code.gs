@@ -6,6 +6,7 @@ const PAYTABLE = [
   {id:'fullHouse', name:'葫蘆', en:'FULL HOUSE', multiplier:10},
   {id:'flush', name:'同花', en:'FLUSH', multiplier:7},
   {id:'straight', name:'順子', en:'STRAIGHT', multiplier:5},
+  {id:'threeThrees', name:'三條 3', en:'THREE THREES', multiplier:33},
   {id:'three', name:'三條', en:'THREE OF A KIND', multiplier:3},
   {id:'twoPair', name:'兩對', en:'TWO PAIRS', multiplier:2},
   {id:'highPair', name:'大一對', en:'JACKS OR BETTER', multiplier:1}
@@ -24,7 +25,7 @@ function evaluate(hand) {
   else if(groups[0]===3&&groups[1]===2) id='fullHouse';
   else if(flush) id='flush';
   else if(straight) id='straight';
-  else if(groups[0]===3) id='three';
+  else if(groups[0]===3) id=counts.get(3)===3?'threeThrees':'three';
   else if(groups[0]===2&&groups[1]===2) id='twoPair';
   else if([...counts].some(([r,n])=>r>=11&&n===2)) id='highPair';
   return PAYTABLE.find(p=>p.id===id)||{id:'none',name:'未中獎',en:'NO WIN',multiplier:0};
@@ -179,6 +180,58 @@ function applyCommand(store,uid,command,env){
   fail('conflict','同一帳號有其他操作，請重試原操作。');
 }
 
+function googleAvatar(value){
+  return typeof value==='string' && value.length<=2048 && /^https:\/\/[a-z0-9.-]+\.(googleusercontent|ggpht)\.com\//i.test(value) ? value : '';
+}
+function leaderboardEntry(user,state){
+  const name=String(user.displayName||'').trim().slice(0,40);
+  return {name:name&&!name.includes('@')?name:'玩家',photoURL:googleAvatar(user.photoURL),credits:state.credits,revision:state.revision};
+}
+function rankLeaderboard(entries){
+  let rank=0;
+  return Object.entries(entries||{}).filter(([,v])=>v&&Number.isSafeInteger(v.credits)&&v.credits>=0)
+    .map(([uid,v])=>({uid,...v})).sort((a,b)=>b.credits-a.credits||(a.uid<b.uid?1:a.uid>b.uid?-1:0))
+    .slice(0,100).map((v,i,rows)=>{if(i===0||v.credits!==rows[i-1].credits)rank=i+1;return {...v,rank};});
+}
+function setupLeaderboard({document,onVisibility=()=>{}}){
+  const $=id=>document.getElementById(id),dialog=$('leaderboardDialog');let uid=null;
+  $('leaderboardButton').onclick=()=>{dialog.showModal();onVisibility(true);};
+  $('closeLeaderboard').onclick=()=>dialog.close();dialog.addEventListener('close',()=>onVisibility(false));
+  dialog.addEventListener('click',event=>{if(event.target!==dialog)return;const r=dialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dialog.close();});
+  return {
+    get open(){return dialog.open;},
+    session(user){uid=user?.uid||null;$('leaderboardBody').replaceChildren();$('leaderboardStatus').textContent=uid?'排行榜載入中…':'登入 Google 帳號後即可查看排行榜。';},
+    update(entries,error=''){
+      if(error){$('leaderboardStatus').textContent=error;return;}
+      const rows=rankLeaderboard(entries);$('leaderboardBody').replaceChildren();
+      for(const entry of rows){
+        const tr=document.createElement('tr');if(entry.uid===uid)tr.className='is-me';
+        const rank=document.createElement('td');rank.textContent=entry.rank;
+        const player=document.createElement('td'),identity=document.createElement('div');identity.className='leaderboard-player';
+        const avatar=googleAvatar(entry.photoURL);if(avatar){const img=document.createElement('img');img.src=avatar;img.alt='';img.width=28;img.height=28;img.loading='lazy';img.referrerPolicy='no-referrer';img.onerror=()=>img.remove();identity.append(img);}
+        const name=document.createElement('span');name.textContent=String(entry.name||'玩家')+(entry.uid===uid?'（你）':'');identity.append(name);player.append(identity);
+        const credits=document.createElement('td');credits.textContent=entry.credits.toLocaleString('en-US');tr.append(rank,player,credits);$('leaderboardBody').append(tr);
+      }
+      $('leaderboardStatus').textContent=rows.length?`前 ${rows.length} 位玩家 · 同分並列，後續名次跳號 · 0 分也列入排名`:'目前還沒有玩家紀錄。';
+    }
+  };
+}
+
+// Per-player CAS prevents a delayed older hand from replacing a newer score.
+// Only a projection is written here; account balance remains authoritative.
+function publishLeaderboard(store,user,state){
+  const entry=leaderboardEntry(user,state);
+  if(!Number.isSafeInteger(entry.credits)||entry.credits<0||!Number.isSafeInteger(entry.revision))throw new Error('Invalid ranking state');
+  for(let attempt=0;attempt<3;attempt++){
+    const snapshot=store.read(user.uid),old=snapshot.value;
+    if(old&&old.revision>entry.revision)return false;
+    if(old&&JSON.stringify(old)===JSON.stringify(entry))return true;
+    if(!snapshot.etag)throw new Error('Ranking ETag unavailable');
+    if(store.compareAndSet(user.uid,snapshot.etag,entry))return true;
+  }
+  throw new Error('Ranking update conflict');
+}
+
 const DATABASE_URL='https://golden-5pk-vincenttuan-default-rtdb.asia-southeast1.firebasedatabase.app';
 const FIREBASE_API_KEY='AIzaSyAkAjElxz3xvDRbOy4zvBliHIwkm_dm3uc';
 const PROJECT_ID='golden-5pk-vincenttuan';
@@ -202,7 +255,7 @@ function verifyPlayer(idToken){
   if(!user||user.disabled||!user.emailVerified||!user.providerUserInfo?.some(p=>p.providerId==='google.com')||!/^[A-Za-z0-9_-]{1,128}$/.test(user.localId))throw new GameError('unauthenticated','請使用已驗證的 Google 帳號。');
   const claims=JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(idToken.split('.')[1])).getDataAsString());
   if(claims.aud!==PROJECT_ID||claims.iss!=='https://securetoken.google.com/'+PROJECT_ID||claims.sub!==user.localId||claims.exp*1000<=Date.now()||claims.firebase?.sign_in_provider!=='google.com')throw new GameError('unauthenticated','登入來源不正確。');
-  return user.localId;
+  return {uid:user.localId,displayName:user.displayName,photoURL:user.photoUrl};
 }
 function serverRandom(max){
   const secret=drawSecret||(drawSecret=PropertiesService.getScriptProperties().getProperty('DRAW_SECRET'));
@@ -220,12 +273,16 @@ function doPost(event){
     if(!payload||typeof payload!=='object'||Array.isArray(payload)||Object.keys(payload).some(k=>!['idToken','command'].includes(k)))throw new GameError('invalid-argument','請求格式錯誤。');
     const command=validateCommand(payload.command);
     if(PropertiesService.getScriptProperties().getProperty('GAME_ENABLED')!=='true')throw new GameError('maintenance','安全升級中，請稍後再試。');
-    const uid=verifyPlayer(payload.idToken);
+    const player=verifyPlayer(payload.idToken),uid=player.uid;
     const store={read:id=>databaseRequest('/accounts/'+id),legacy:id=>databaseRequest('/players/'+id).value,
       compareAndSet:(id,etag,value)=>{if(!etag)throw new GameError('unavailable','無法確認存檔版本。');return !databaseRequest('/accounts/'+id,'put',value,etag).conflict;}};
     let deck,card;
     const env={now:Date.now(),deck:()=>deck||(deck=serverDeck()),card:()=>{if(card===undefined){const pool=Array.from({length:52},(_,i)=>i).filter(c=>c%13+2!==7);card=pool[serverRandom(pool.length)];}return card;}};
-    return jsonResponse({ok:true,state:applyCommand(store,uid,command,env)});
+    const state=applyCommand(store,uid,command,env);
+    // The private account commits first, so realtime game acknowledgement does
+    // not wait for the ranking projection. A projection failure never rolls back a hand.
+    try{publishLeaderboard({read:id=>databaseRequest('/leaderboard/'+id),compareAndSet:(id,etag,value)=>!databaseRequest('/leaderboard/'+id,'put',value,etag).conflict},player,state);}catch(e){console.warn('Ranking projection deferred; next action or login repairs it.');}
+    return jsonResponse({ok:true,state});
   }catch(error){return jsonResponse({ok:false,error:{code:error instanceof GameError?error.code:'unavailable',message:error instanceof GameError?error.message:'連線暫時異常，請重試原操作。'}});}
 }
 function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2});}
@@ -262,6 +319,12 @@ function verifyBackendRuntime(){
   const royal=draw({...next.game,hand:[8,9,10,11,12],held:Array(5).fill(true),bet:10});
   if(royal.win!==10000||royal.result.multiplier!==1000)throw new Error('Royal payout failed');
   const multipliers=PAYTABLE.map(p=>p.multiplier);
-  if(JSON.stringify(multipliers)!=='[1000,100,40,10,7,5,3,2,1]')throw new Error('Payout table mismatch');
-  console.log(JSON.stringify({verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,multipliers}));
+  if(JSON.stringify(multipliers)!=='[1000,100,40,10,7,5,33,3,2,1]')throw new Error('Payout table mismatch');
+  const threes=draw({...next.game,hand:[1,14,27,6,24],held:Array(5).fill(true),bet:10});
+  if(threes.win!==330||threes.result.id!=='threeThrees')throw new Error('Three threes payout failed');
+  const rankPath=path+'-ranking',rankStore={read:()=>databaseRequest(rankPath),compareAndSet:(_id,etag,value)=>!databaseRequest(rankPath,'put',value,etag).conflict};
+  publishLeaderboard(rankStore,{uid:'runtime-check',displayName:'Runtime check'},{credits:330,revision:3});
+  publishLeaderboard(rankStore,{uid:'runtime-check'},{credits:990,revision:1});
+  if(databaseRequest(rankPath).value.credits!==330)throw new Error('Ranking stale protection failed');
+  console.log(JSON.stringify({rankingVerified:true,verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,threeThreesWin:threes.win,multipliers}));
 }

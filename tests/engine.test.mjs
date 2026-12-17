@@ -4,8 +4,8 @@ import {reduceAction} from '../dist/game-service.js';
 import {initializeRecord,planAction} from '../server/game.js';
 import {randomUUID} from 'node:crypto';
 const c=(r,s=0)=>s*13+r-2;
-const cases=[['royal',[[10,0],[11,0],[12,0],[13,0],[14,0]]],['straightFlush',[[14,1],[2,1],[3,1],[4,1],[5,1]]],['four',[[9,0],[9,1],[9,2],[9,3],[2,0]]],['fullHouse',[[8,0],[8,1],[8,2],[5,0],[5,1]]],['flush',[[2,1],[5,1],[8,1],[11,1],[14,1]]],['straight',[[14,0],[2,1],[3,2],[4,3],[5,0]]],['three',[[7,0],[7,1],[7,2],[5,3],[14,0]]],['twoPair',[[2,0],[2,1],[3,2],[3,3],[8,0]]],['highPair',[[11,0],[11,1],[2,2],[5,3],[8,0]]],['none',[[10,0],[10,1],[2,2],[5,3],[8,0]]]];
-const multipliers={royal:1000,straightFlush:100,four:40,fullHouse:10,flush:7,straight:5,three:3,twoPair:2,highPair:1,none:0};
+const cases=[['royal',[[10,0],[11,0],[12,0],[13,0],[14,0]]],['straightFlush',[[14,1],[2,1],[3,1],[4,1],[5,1]]],['four',[[9,0],[9,1],[9,2],[9,3],[2,0]]],['fullHouse',[[8,0],[8,1],[8,2],[5,0],[5,1]]],['flush',[[2,1],[5,1],[8,1],[11,1],[14,1]]],['straight',[[14,0],[2,1],[3,2],[4,3],[5,0]]],['threeThrees',[[3,0],[3,1],[3,2],[8,0],[13,1]]],['three',[[7,0],[7,1],[7,2],[5,3],[14,0]]],['twoPair',[[2,0],[2,1],[3,2],[3,3],[8,0]]],['highPair',[[11,0],[11,1],[2,2],[5,3],[8,0]]],['none',[[10,0],[10,1],[2,2],[5,3],[8,0]]]];
+const multipliers={royal:1000,straightFlush:100,four:40,fullHouse:10,flush:7,straight:5,threeThrees:33,three:3,twoPair:2,highPair:1,none:0};
 for(const [expected,hand] of cases)test(`牌型與後端倍率 ${expected}`,()=>{
  const cards=hand.map(([r,s])=>c(r,s)),result=evaluate(cards);
  assert.equal(result.id,expected);assert.equal(result.multiplier,multipliers[expected]);
@@ -19,6 +19,15 @@ for(const [expected,hand] of cases)test(`牌型與後端倍率 ${expected}`,()=>
 });
 test('A 不能跨接 KA234',()=>assert.equal(evaluate([c(13),c(14,1),c(2,2),c(3,3),c(4)]).id,'none'));
 test('同花大順不重複計獎',()=>assert.equal(evaluate([8,9,10,11,12]).multiplier,1000));
+test('三條3獎勵不誤套葫蘆、四條或其他三條，不受牌序與花色影響',()=>{
+ for(let missing=0;missing<4;missing++){
+  const hand=[0,1,2,3].filter(s=>s!==missing).map(s=>c(3,s));hand.push(c(8),c(13,1));
+  for(let i=0;i<5;i++){hand.push(hand.shift());assert.equal(evaluate(hand).id,'threeThrees');assert.equal(evaluate(hand).multiplier,33);}
+ }
+ assert.equal(evaluate([c(3),c(3,1),c(3,2),c(8),c(8,1)]).multiplier,10);
+ assert.equal(evaluate([c(3),c(3,1),c(3,2),c(3,3),c(8)]).multiplier,40);
+ assert.equal(evaluate([c(4),c(4,1),c(4,2),c(8),c(13)]).multiplier,3);
+});
 test('首次 1000、發牌扣 10、不能重複扣',()=>{let s=deal(freshState());assert.equal(s.credits,990);assert.equal(s.bet,10);assert.deepEqual(deal(s),s);});
 test('不足 10 分押剩餘積分，零分不可發牌',()=>{const s={...freshState(),credits:9};const d=deal(s);assert.equal(d.bet,9);assert.equal(d.credits,0);assert.equal(d.phase,'holding');const zero={...s,credits:0};assert.deepEqual(deal(zero),zero);});
 test('保留的牌不變、棄牌不再抽到、只換一次',()=>{let s=deal(freshState(),Array.from({length:52},(_,i)=>i));for(const i of [1,2,3,4])s=toggleHold(s,i);const next=draw(s);assert.deepEqual(next.hand,[0,5,6,7,8]);assert.deepEqual(draw(next),next);assert.equal(new Set([...next.hand,...next.deck]).size,48);for(const discarded of [1,2,3,4])assert.ok(!next.hand.includes(discarded)&&!next.deck.includes(discarded));});

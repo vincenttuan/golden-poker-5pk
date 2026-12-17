@@ -1,1 +1,22 @@
-{"rules":{".read":false,".write":false,"serviceStatus":{".read":true},"accounts":{"$uid":{"public":{".read":"auth != null && auth.uid === $uid && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com'"}}}}}
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "serviceStatus": {
+      ".read": true
+    },
+    "accounts": {
+      "$uid": {
+        "public": {
+          ".read": "auth != null && auth.uid === $uid && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com'"
+        }
+      }
+    },
+    "leaderboard": {
+      ".indexOn": [
+        "credits"
+      ],
+      ".read": "auth != null && auth.token.email_verified === true && auth.token.firebase.sign_in_provider === 'google.com' && query.orderByChild === 'credits' && query.limitToLast != null && query.limitToLast > 0 && query.limitToLast <= 100"
+    }
+  }
+}

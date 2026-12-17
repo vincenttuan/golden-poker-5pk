@@ -5,6 +5,7 @@ export const PAYTABLE = [
   {id:'fullHouse', name:'葫蘆', en:'FULL HOUSE', multiplier:10},
   {id:'flush', name:'同花', en:'FLUSH', multiplier:7},
   {id:'straight', name:'順子', en:'STRAIGHT', multiplier:5},
+  {id:'threeThrees', name:'三條 3', en:'THREE THREES', multiplier:33},
   {id:'three', name:'三條', en:'THREE OF A KIND', multiplier:3},
   {id:'twoPair', name:'兩對', en:'TWO PAIRS', multiplier:2},
   {id:'highPair', name:'大一對', en:'JACKS OR BETTER', multiplier:1}
@@ -23,7 +24,7 @@ export function evaluate(hand) {
   else if(groups[0]===3&&groups[1]===2) id='fullHouse';
   else if(flush) id='flush';
   else if(straight) id='straight';
-  else if(groups[0]===3) id='three';
+  else if(groups[0]===3) id=counts.get(3)===3?'threeThrees':'three';
   else if(groups[0]===2&&groups[1]===2) id='twoPair';
   else if([...counts].some(([r,n])=>r>=11&&n===2)) id='highPair';
   return PAYTABLE.find(p=>p.id===id)||{id:'none',name:'未中獎',en:'NO WIN',multiplier:0};

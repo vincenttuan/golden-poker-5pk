@@ -8,7 +8,7 @@ function runtime(){
  Utilities:{getUuid:randomUUID,computeHmacSha256Signature:(s,key)=>Array.from(createHmac('sha256',key).update(s).digest()),base64DecodeWebSafe:s=>Buffer.from(s,'base64url'),newBlob:b=>({getDataAsString:()=>b.toString()})},
  UrlFetchApp:{fetch:(url,o)=>{
   calls.push({url,options:o});let code=200,value,etag;
-  if(url.includes('accounts:lookup')){value={users:[{localId:'alice',emailVerified:true,providerUserInfo:[{providerId:'google.com'}]}]};}
+  if(url.includes('accounts:lookup')){value={users:[{localId:'alice',displayName:'Alice',photoUrl:'https://lh3.googleusercontent.com/a/test',emailVerified:true,providerUserInfo:[{providerId:'google.com'}]}]};}
   else{const key=new URL(url).pathname,old=records.get(key);etag=String(old?.revision||0);
    if(o.method==='put'){if(o.headers['if-match']!==etag){code=412;value=old?.value||null;}else{value=JSON.parse(o.payload);records.set(key,{value,revision:Number(etag)+1});etag=String(Number(etag)+1);}}
    else value=old?.value||null;
@@ -23,6 +23,7 @@ test('Apps Script authenticates, stores private deck and exposes safe projection
  const r=runtime();assert.equal(post(r,command('init')).state.credits,1000);
  const c=command('deal'),a=post(r,c),b=post(r,c);assert.equal(a.ok,true);assert.equal(a.state.credits,990);assert.equal(b.state.credits,990);assert.equal(a.state.deck,undefined);
  assert.equal(r.records.get('/accounts/alice.json').value.game.deck.length,47);
+ assert.deepEqual(r.records.get('/leaderboard/alice.json').value,{name:'Alice',photoURL:'https://lh3.googleusercontent.com/a/test',credits:990,revision:1});
  assert.ok(r.calls.filter(c=>c.url.includes('accounts/alice')).every(c=>c.options.headers.Authorization==='Bearer owner-test-token'));
  assert.ok(!JSON.stringify(a).includes('owner-test-token'));assert.ok(!source.includes('LockService'));
 });
