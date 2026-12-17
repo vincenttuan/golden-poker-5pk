@@ -11,8 +11,8 @@ function sdk({legacy=null,failTarget=false}={}){
   const authSdk={GoogleAuthProvider,browserLocalPersistence:'local',getAuth:a=>a.auth??=( {currentUser:a.name==='[DEFAULT]'?legacy:null,authStateReady:async()=>{},name:a.name}),
     setPersistence:async(a,p)=>events.push(['persist',a.name,p]),updateCurrentUser:async(a,u)=>{events.push(['copy',u.uid]);a.currentUser=u;},
     signOut:async a=>{events.push(['out',a.name]);a.currentUser=null;},
-    signInWithPopup:a=>{events.push(['popup']);a.currentUser=user('existing-5pk');return Promise.resolve({user:a.currentUser});},
-    signInWithCredential:async a=>{if(failTarget&&a.name==='small-mary')throw Error('offline');a.currentUser=user('existing-'+a.name);return {user:a.currentUser};},
+    signInWithPopup:a=>{events.push(['popup',a.name]);a.currentUser=user('existing-'+a.name);return Promise.resolve({user:a.currentUser});},
+    signInWithCredential:async a=>{if(failTarget&&a.name==='golden-poker-5pk')throw Error('offline');a.currentUser=user('existing-'+a.name);return {user:a.currentUser};},
     onAuthStateChanged:(a,fn)=>{fn(a.currentUser);return()=>{};}};
   return {appSdk,authSdk,events};
 }
@@ -25,13 +25,14 @@ test('legacy session keeps UID, clears old slot only after copy; every app persi
 });
 test('popup starts synchronously, projects keep distinct UIDs and all sign out',async()=>{
  const m=sdk();const a=await createArcadeAuth({...m,gameId:'golden-poker-5pk'});
- const pending=a.signIn();assert.equal(m.events.at(-1)[0],'popup');await pending;
+ const pending=a.signIn();assert.deepEqual(m.events.at(-1),['popup','small-mary']);const result=await pending;
+ assert.equal(result.user,a.auth.currentUser);assert.equal(result.user.uid,'existing-golden-poker-5pk');
  assert.equal(new Set(a.sessions().map(s=>s.user.uid)).size,3);assert.ok(a.sessions().every(s=>s.googleSubject==='google-person'));
  await a.signOutAll();assert.ok(a.sessions().every(s=>!s.user));assert.equal(a.app.options.projectId,ARCADE_GAMES[1].config.projectId);
 });
 test('partial login rejects with affected game and never reports ready',async()=>{
  const statuses=[];const a=await createArcadeAuth({...sdk({failTarget:true}),gameId:'golden-poker-5pk',onSyncStatus:s=>statuses.push(s.status)});
- await assert.rejects(a.signIn(),e=>e.code==='arcade/partial-sync'&&e.message.includes('小瑪莉'));
+ await assert.rejects(a.signIn(),e=>e.code==='arcade/partial-sync'&&e.message.includes('5PK'));
  assert.ok(!statuses.includes('ready'));assert.equal(statuses.at(-1),'partial');
 });
 function ui(){
