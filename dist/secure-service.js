@@ -1,4 +1,4 @@
-import {normalizeState} from './engine.js?v=2.1.1';
+import {normalizeState} from './engine.js?v=2.2.0';
 const error=(code,message)=>Object.assign(new Error(message),{code});
 export class ScriptGameService {
   constructor(api,db,user,{fetcher=(...args)=>globalThis.fetch(...args),storage=globalThis.sessionStorage,timeout=20000}={}){

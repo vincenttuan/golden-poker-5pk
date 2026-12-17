@@ -4,7 +4,7 @@
   "projectId": "golden-5pk-vincenttuan",
   "status": "enabled-and-verified",
   "enabled": true,
-  "unitTestsPassed": 51,
+  "unitTestsPassed": 58,
   "rulesAssertionsPassed": 88,
   "localUIVerified": [
     "+10/-10 selection; 20-point deal deducts 20",
@@ -14,7 +14,11 @@
     "help explains selecting unwanted cards and zero-selection confirmation",
     "separate hold and double buttons removed",
     "signed-out visitor automatically sees in-page Google sign-in dialog",
-    "console has no errors"
+    "console has no errors",
+    "10000-point collection shows speed x5 and ends at credits 11000 / WIN 0",
+    "slow confirmation keeps next round locked after visual count ends",
+    "failed 100-point collection restores credits 1000 / WIN 100",
+    "visible v2.2.0 footer"
   ],
   "runtimeVerified": true,
   "httpVerified": true,
@@ -43,7 +47,7 @@
     "v2.1: deal 1060 to 1040 at stake 20",
     "v2.1: pair of queens pays 20; direct big guess wins 40; collect to 1080"
   ],
-  "appVersion": "2.1.1",
+  "appVersion": "2.2.0",
   "sourceSha256": "8a7e30f6e3e30985b93626534916b904713e7e2852ffe9fef5e5c33a767cd48c",
   "runtimeChecks": [
     "ETag stale write rejected",

@@ -1,10 +1,12 @@
-import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.1.1';
-import {ArcadeSound} from './sound.js';
-import {cardMarkup} from './cards.js?v=2.1.1';
+import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.2.0';
+import {ArcadeSound} from './sound.js?v=2.2.0';
+import {cardMarkup} from './cards.js?v=2.2.0';
+import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.2.0';
 
 const $=id=>document.getElementById(id);const renderedHTML=new Map();const html=(id,value)=>{if(renderedHTML.get(id)!==value){$(id).innerHTML=value;renderedHTML.set(id,value);}};const number=n=>n.toLocaleString('en-US');
 const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null,draftBet=null;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let collectionPreview=null,collectionController=null;
 let preferences={};try{preferences=JSON.parse(localStorage.getItem('5pk-preferences')||'{}');}catch{}
 sound.enabled=preferences.sound!==false;sound.volume=typeof preferences.volume==='number'?Math.max(0,Math.min(1,preferences.volume)):.32;
 if(preferences.crt===false)$('screen').classList.remove('crt');
@@ -21,6 +23,7 @@ function savePreferences(){try{localStorage.setItem('5pk-preferences',JSON.strin
 function renderSound(){ $('soundButton').setAttribute('aria-pressed',String(sound.enabled));$('soundButton').querySelector('span').textContent=`音效 ${sound.enabled?'開':'關'}`;$('volume').value=Math.round(sound.volume*100);$('volumeValue').value=`${Math.round(sound.volume*100)}%`;$('crtButton').setAttribute('aria-pressed',String($('screen').classList.contains('crt')));}
 function message(){
   if(notification)return notification;
+  if(collectionPreview)return [collectionPreview.win>0?'得分轉入 CREDIT':'正在確認收分…',`收分速度 ×${collectionPreview.speed}・${collectionPreview.win>0?'得分減少，積分增加':'確認完成即可繼續遊戲'}`];
   if(!user)return ['Google 登入・開始遊戲','首次 1,000 分・每日可領 200 分'];
   if(!service)return ['正在讀取你的牌局','請稍候'];
   if(service.enabled===false)return ['遊戲維護中','請稍後再試，積分與進度會保留'];
@@ -37,22 +40,29 @@ function message(){
 }
 function selectedBet(){return state.phase==='ready'?nextBet(state,draftBet??state.bet):state.bet;}
 function changeBet(delta){if(busy||!service||!connected||service.pending||service.enabled===false||state.phase!=='ready')return;draftBet=adjustBet(state,selectedBet(),delta);notification=null;void sound.unlock();sound.play('button');render();}
+function renderMeters(){
+  $('credits').textContent=user?number(collectionPreview?.credits??state.credits):'—';
+  $('win').textContent=collectionPreview?number(collectionPreview.win):busy?'…':number(state.win);
+  $('doubleStake').textContent=$('win').textContent;
+}
 function render(){
   const live=Boolean(user&&service&&service.enabled!==false&&!service.pending&&connected&&!busy);const hold=live&&state.phase==='holding';
-  $('credits').textContent=user?number(state.credits):'—';$('bet').textContent=number(selectedBet());$('win').textContent=busy?'…':number(state.win);
+  renderMeters();$('bet').textContent=number(selectedBet());
+  $('screen').classList.toggle('is-collecting',Boolean(collectionPreview?.win));
   for(const [key,rows]of [['payoutLeft',PAYTABLE.slice(0,5)],['payoutRight',PAYTABLE.slice(5)]]){html(key,rows.map(p=>`<div class="payout-row ${!busy&&state.result?.id===p.id?'active':''}"><span>${p.name}</span><strong>${number(p.multiplier)}<small>×</small></strong></div>`).join(''));}
   const [title,subtitle]=message();$('message').textContent=title;$('submessage').textContent=subtitle;
   const display=state.hand.length?state.hand:[8,9,10,11,12];
   html('cards',display.map((card,i)=>`<div class="card-slot">${cardMarkup(card,{back:masked.has(i),discard:state.phase==='holding'&&!state.held[i],enabled:hold,index:i})}<div class="hold-indicator">${state.phase==='holding'?(!state.held[i]?'換掉':'保留'):`－ ${i+1} －`}</div></div>`).join(''));
   const doubling=state.phase==='guess'||state.doubleCard!==null||(busy&&masked.has('guess'));
   $('cards').hidden=doubling;$('doublePanel').hidden=!doubling;
-  html('doubleCard',cardMarkup(state.doubleCard??0,{back:state.doubleCard===null||busy}));$('doubleStake').textContent=busy?'…':number(state.win);
+  html('doubleCard',cardMarkup(state.doubleCard??0,{back:state.doubleCard===null||(busy&&!collectionPreview)}));
   $('startButton').disabled=!live||!['ready','holding'].includes(state.phase)||(state.phase==='ready'&&state.credits<=0);
   $('betDown').disabled=!live||state.phase!=='ready'||selectedBet()<=Math.min(10,state.bet,state.credits);
   $('betUp').disabled=!live||state.phase!=='ready'||selectedBet()>=Math.min(state.credits,MAX_BET);
   $('betHint').textContent=state.phase!=='ready'?'本局押分已鎖定':state.credits===0?'積分不足':(draftBet??state.bet)>state.credits?'已降至剩餘積分':'下一局沿用押分';
   $('startButton').querySelector('strong').textContent=state.phase==='holding'?(state.held.every(Boolean)?'確 定':'換 牌'):'開 始';
   $('collectButton').disabled=!live||!['win','guess'].includes(state.phase);
+  $('collectButton').querySelector('strong').textContent=collectionPreview?'收分中':'收 分';
   $('smallButton').disabled=$('bigButton').disabled=!live||!['win','guess'].includes(state.phase)||state.doubles>=5;
   const claimed=state.lastDaily===taiwanDate();$('dailyButton').disabled=!live||state.phase!=='ready'||claimed;$('dailyButton').textContent=claimed?'今日已領 ＋200':'每日領取 ＋200';
   $('retryButton').hidden=!service?.pending||busy;$('retryButton').disabled=!connected;
@@ -69,13 +79,29 @@ async function execute(action,payload={}){
   if(busy||!service||!connected)return;
   if(service.pending){action=service.pending.action;payload=service.pending.payload;}
   const old=state;const token=++animationId;busy=true;notification=null;
+  const collecting=action==='collect'&&old.win>0;
+  const controller=collecting?new AbortController():null;
+  if(collecting){collectionController=controller;collectionPreview={win:old.win,credits:old.credits,speed:collectionTiming(old.win).speed};}
   if(action==='guess')masked=new Set(['guess']);
   if(action==='deal')masked=new Set([0,1,2,3,4]);
   if(action==='draw')masked=new Set(payload.held.map((h,i)=>h?-1:i).filter(i=>i>=0));
   $('screen').classList.add('is-processing');render();
   void sound.unlock();sound.play('button');
   try{
-    const next=await service.execute(action,payload,state.revision);if(token!==animationId)return;
+    const confirm=()=>service.execute(action,payload,old.revision);
+    const next=collecting?await withCollectionFeedback({confirm,controller,
+      animate:signal=>{
+        if(document.hidden||reduced||signal.aborted){if(token===animationId){collectionPreview={...collectionPreview,win:0,credits:old.credits+old.win};render();}return;}
+        let lastSound=-Infinity;
+        return animateCollection({amount:old.win,credits:old.credits,signal,onStep:values=>{
+          if(token!==animationId)return;
+          const previous=collectionPreview.win;collectionPreview={...collectionPreview,...values};renderMeters();
+          const now=performance.now();if(values.win<previous&&now-lastSound>=45){sound.play('count');lastSound=now;}
+          if(values.win===0)render();
+        }});
+      },onWaiting:()=>{if(token===animationId)render();}
+    }):await confirm();if(token!==animationId)return;
+    collectionPreview=null;collectionController=null;
     state=next;draftBet=null;
     if(action==='deal'||action==='draw'){
       const indexes=action==='deal'?[0,1,2,3,4]:payload.held.map((h,i)=>!h?i:-1).filter(i=>i>=0);masked=new Set(indexes);render();
@@ -92,8 +118,8 @@ async function execute(action,payload={}){
     if(action==='daily'){sound.play('coin');notification=['每日獎勵 ＋200 分','明天台灣時間 00:00 後可再次領取'];}
     if(action==='double')sound.play('double');
     render();
-  }catch(error){if(token!==animationId)return;busy=false;masked.clear();notify('操作未完成',errorMessage(error));}
-  finally{$('screen').classList.remove('is-processing');if(token===animationId&&pendingState){if(pendingState.revision>state.revision){state=pendingState;draftBet=null;}pendingState=null;render();}}
+  }catch(error){if(token!==animationId)return;collectionPreview=null;collectionController=null;busy=false;masked.clear();notify('操作未完成',errorMessage(error));}
+  finally{if(token===animationId)$('screen').classList.remove('is-processing');if(token===animationId&&pendingState){if(pendingState.revision>state.revision){state=pendingState;draftBet=null;}pendingState=null;render();}}
 }
 function selectDiscard(i){if(busy||!user||!service||!connected||state.phase!=='holding')return;state=toggleHold(state,i);notification=null;void sound.unlock();sound.play(state.held[i]?'release':'hold');render();}
 function start(){if($('startButton').disabled)return;execute(state.phase==='holding'?'draw':'deal',state.phase==='holding'?{held:[...state.held]}:{bet:selectedBet()});}
@@ -108,17 +134,18 @@ $('volume').oninput=e=>{sound.volume=Number(e.target.value)/100;savePreferences(
 $('fullscreenButton').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else notify('此瀏覽器未提供全螢幕','可使用瀏覽器選單隱藏工具列');}catch{notify('無法進入全螢幕','可繼續在目前視窗遊玩');}};
 document.addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||($('helpDialog').open||$('loginDialog').open)||['INPUT','TEXTAREA','SELECT','BUTTON'].includes(document.activeElement?.tagName))return;const key=e.key.toLowerCase();if(/^[1-5]$/.test(key)){e.preventDefault();selectDiscard(Number(key)-1);}else if(key===' '){e.preventDefault();start();}else if(key==='c')$('collectButton').click();else if(key==='arrowleft'){e.preventDefault();$('smallButton').click();}else if(key==='arrowright'){e.preventDefault();$('bigButton').click();}else if(key==='m')$('soundButton').click();});
 document.addEventListener('pointerdown',()=>{void sound.unlock();},{once:true});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)render();});window.addEventListener('resize',()=>{render();});setInterval(()=>{if(!busy)render();},30000);
+function skipCollection(){if(collectionPreview){collectionController?.abort();collectionPreview={...collectionPreview,credits:collectionPreview.credits+collectionPreview.win,win:0};render();}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)skipCollection();else render();});window.addEventListener('pagehide',skipCollection);window.addEventListener('resize',()=>{render();});setInterval(()=>{if(!busy)render();},30000);
 renderSound();render();
 
 async function boot(){
   if(document.documentElement.dataset.localPreview==='true'){
-    const {LocalPreviewService}=await import('./game-service.js?v=2.1.1');service=new LocalPreviewService();state=await service.load();user={displayName:'本機預覽・不連接帳號'};connected=true;$('logoutButton').hidden=true;render();return;
+    const {LocalPreviewService}=await import('./game-service.js?v=2.2.0');service=new LocalPreviewService();state=await service.load();user={displayName:'本機預覽・不連接帳號'};connected=true;$('logoutButton').hidden=true;render();return;
   }
   const {initializeApp}=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js');
   const authAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js');
   const databaseAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js');
-  const {firebaseConfig}=await import('./firebase-config.js');const {ScriptGameService}=await import('./secure-service.js?v=2.1.1');
+  const {firebaseConfig}=await import('./firebase-config.js');const {ScriptGameService}=await import('./secure-service.js?v=2.2.0');
   const app=initializeApp(firebaseConfig),auth=authAPI.getAuth(app),db=databaseAPI.getDatabase(app);auth.languageCode='zh-TW';
   databaseAPI.onValue(databaseAPI.ref(db,'.info/connected'),snapshot=>{connected=snapshot.val()===true;render();});
   $('loginButton').disabled=false;$('welcomeLogin').disabled=false;$('accountName').textContent='登入，接續你的遊戲';
@@ -137,7 +164,7 @@ async function boot(){
   $('laterLogin').onclick=()=>{$('loginDialog').close();};
   $('logoutButton').onclick=async()=>{if(busy)return;await authAPI.signOut(auth);};
   authAPI.onAuthStateChanged(auth,async nextUser=>{
-    const token=++animationId;service?.dispose?.();unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();draftBet=null;busy=false;masked.clear();pendingState=null;notification=null;render();
+    const token=++animationId;collectionController?.abort();collectionController=null;collectionPreview=null;service?.dispose?.();unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();draftBet=null;busy=false;masked.clear();pendingState=null;notification=null;render();
     if(!user){$('accountName').textContent='登入，接續你的遊戲';$('loginStatus').textContent='按下 Google 登入即可開始，遊戲進度會自動儲存。';showLogin();return;}
     if($('loginDialog').open)$('loginDialog').close();
     const currentService=new ScriptGameService(databaseAPI,db,user);
