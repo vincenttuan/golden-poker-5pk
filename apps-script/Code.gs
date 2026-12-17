@@ -55,7 +55,7 @@ function deal(s,deck=shuffledDeck(),requested=s.bet) {
   if(!Number.isSafeInteger(requested)||requested<=0||requested>MAX_BET)throw new Error('Invalid bet');
   const bet=nextBet(s,requested);
   if(deck.length!==52||new Set(deck).size!==52||deck.some(c=>!Number.isInteger(c)||c<0||c>51)) throw new Error('Invalid deck');
-  return {...s,bet,credits:s.credits-bet,hand:deck.slice(0,5),deck:deck.slice(5),held:[false,false,false,false,false],phase:'holding',win:0,result:null,doubles:0,doubleCard:null,doubleOutcome:null};
+  return {...s,bet,credits:s.credits-bet,hand:deck.slice(0,5),deck:deck.slice(5),held:[true,true,true,true,true],phase:'holding',win:0,result:null,doubles:0,doubleCard:null,doubleOutcome:null};
 }
 function toggleHold(s,i) {if(s.phase!=='holding'||!Number.isInteger(i)||i<0||i>4)return s;return {...s,held:s.held.map((v,k)=>k===i?!v:v)};}
 function draw(s) {

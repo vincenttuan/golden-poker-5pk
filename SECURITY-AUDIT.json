@@ -1,6 +1,6 @@
 {
   "score": 4,
-  "summary": "50 項程式測試與 RTDB emulator 88 個權限斷言通過。正式 Apps Script OAuth、ETag、回執與 HTTP 拒絕測試通過；安全規則及 GitHub Pages 已上線。實測 Google 登入、舊存檔遷移、發牌扣分、保牌換牌、收分、每日獎勵、重整恢復及兩分頁同步成功。尚未進行真實大量玩家壓測；此評分不代表零風險。",
+  "summary": "51 項程式測試與 RTDB emulator 88 個權限斷言通過。正式 Apps Script OAuth、ETag、回執與 HTTP 拒絕測試通過；安全規則及 GitHub Pages 已上線。實測 Google 登入、舊存檔遷移、發牌扣分、保牌換牌、收分、每日獎勵、重整恢復及兩分頁同步成功。尚未進行真實大量玩家壓測；此評分不代表零風險。",
   "findings": [
     {
       "check": "Resource Exhaustion/DoS",

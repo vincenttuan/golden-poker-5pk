@@ -8,7 +8,7 @@ test('A 不能跨接 KA234',()=>assert.equal(evaluate([c(13),c(14,1),c(2,2),c(3,
 test('同花大順不重複計獎',()=>assert.equal(evaluate([8,9,10,11,12]).multiplier,250));
 test('首次 1000、發牌扣 10、不能重複扣',()=>{let s=deal(freshState());assert.equal(s.credits,990);assert.equal(s.bet,10);assert.deepEqual(deal(s),s);});
 test('不足 10 分押剩餘積分，零分不可發牌',()=>{const s={...freshState(),credits:9};const d=deal(s);assert.equal(d.bet,9);assert.equal(d.credits,0);assert.equal(d.phase,'holding');const zero={...s,credits:0};assert.deepEqual(deal(zero),zero);});
-test('保留的牌不變、棄牌不再抽到、只換一次',()=>{let s=deal(freshState(),Array.from({length:52},(_,i)=>i));s=toggleHold(s,0);const next=draw(s);assert.deepEqual(next.hand,[0,5,6,7,8]);assert.deepEqual(draw(next),next);assert.equal(new Set([...next.hand,...next.deck]).size,48);for(const discarded of [1,2,3,4])assert.ok(!next.hand.includes(discarded)&&!next.deck.includes(discarded));});
+test('保留的牌不變、棄牌不再抽到、只換一次',()=>{let s=deal(freshState(),Array.from({length:52},(_,i)=>i));for(const i of [1,2,3,4])s=toggleHold(s,i);const next=draw(s);assert.deepEqual(next.hand,[0,5,6,7,8]);assert.deepEqual(draw(next),next);assert.equal(new Set([...next.hand,...next.deck]).size,48);for(const discarded of [1,2,3,4])assert.ok(!next.hand.includes(discarded)&&!next.deck.includes(discarded));});
 test('全部保留皇家同花順，2500 入帳一次',()=>{const hand=[8,9,10,11,12],deck=[...hand,...Array.from({length:52},(_,i)=>i).filter(i=>!hand.includes(i))];let s=deal(freshState(),deck);s=draw({...s,held:[true,true,true,true,true]});assert.equal(s.win,2500);assert.equal(s.credits,990);s=collect(s);assert.equal(s.credits,3490);assert.equal(s.win,0);assert.equal(collect(s).credits,3490);});
 test('比倍 A 為小、K 為大、排除 7',()=>{const s={...freshState(),phase:'win',win:30};assert.equal(guess(startDouble(s),'small',c(14)).win,60);assert.equal(guess(startDouble(s),'big',c(13)).win,60);assert.equal(guess(startDouble(s),'small',c(13)).win,0);assert.throws(()=>guess(startDouble(s),'small',c(7)));});
 test('比倍最多五次，猜之前可收分',()=>{let s={...freshState(),phase:'win',win:10};for(let i=0;i<5;i++)s=guess(startDouble(s),'big',c(8));assert.equal(s.win,320);assert.equal(startDouble(s).phase,'win');assert.equal(collect(startDouble({...s,doubles:0})).credits,1320);});
@@ -17,3 +17,10 @@ test('牌局中不能領每日獎勵',()=>{const s=deal(freshState());assert.equ
 test('Firebase 移除空陣列及 null 後仍可讀回',()=>{const s={...freshState()};delete s.hand;delete s.deck;delete s.result;delete s.doubleCard;assert.equal(validSaved(normalizeState(s)),true);assert.equal(validSaved({...s,credits:-1}),false);});
 test('洗牌完整、無重複',()=>{for(let i=0;i<100;i++){const deck=shuffledDeck();assert.equal(new Set(deck).size,52);assert.equal(deck.length,52);}});
 test('操作合約拒絕非法保牌與未知操作',()=>{assert.throws(()=>reduceAction(freshState(),'setBalance',{credits:99999}));assert.throws(()=>reduceAction(deal(freshState()),'draw',{held:[true]}));});
+test('點選不要的牌：預設全保留、再點取消、只換選中牌，也可全換',()=>{
+ const deck=Array.from({length:52},(_,i)=>i),initial=deal(freshState(),deck);
+ assert.deepEqual(initial.held,Array(5).fill(true));assert.deepEqual(draw(initial).hand,[0,1,2,3,4]);
+ const selected=toggleHold(initial,2);assert.deepEqual(draw(selected).hand,[0,1,5,3,4]);
+ assert.deepEqual(draw(toggleHold(selected,2)).hand,[0,1,2,3,4]);
+ let all=initial;for(let i=0;i<5;i++)all=toggleHold(all,i);assert.deepEqual(draw(all).hand,[5,6,7,8,9]);
+});

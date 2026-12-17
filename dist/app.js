@@ -1,6 +1,6 @@
-import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.1.0';
+import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.1.1';
 import {ArcadeSound} from './sound.js';
-import {cardMarkup} from './cards.js';
+import {cardMarkup} from './cards.js?v=2.1.1';
 
 const $=id=>document.getElementById(id);const renderedHTML=new Map();const html=(id,value)=>{if(renderedHTML.get(id)!==value){$(id).innerHTML=value;renderedHTML.set(id,value);}};const number=n=>n.toLocaleString('en-US');
 const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null,draftBet=null;
@@ -13,9 +13,9 @@ document.querySelector('.marquee').after(account);
 $('coinButton').remove();document.querySelector('.cabinet-footer>span:first-child').innerHTML='<i></i> 押分可調・虛擬積分';
 document.querySelector('.screen-top>span:last-child').innerHTML='押分 <b>＋10／－10</b>';
 $('betButton').outerHTML='<div class="bet-adjust" role="group" aria-label="調整下一局押分"><small>調整押分</small><div><button id="betDown" aria-label="押分減少 10" disabled>−10</button><button id="betUp" aria-label="押分增加 10" disabled>＋10</button></div><span id="betHint">沿用上一局</span></div>';
-document.querySelector('.dialog-body ol').innerHTML='<li><b>Google 登入：</b>每個帳號首次獲得 1,000 遊戲分。</li><li><b>開始發牌：</b>發牌前可用＋10／－10調整押分。下一局沿用上局押分，餘額不足則押剩餘積分；0 分不能開局。牌局開始後押分固定，獎分＝本局押分×倍率。</li><li><b>選擇保牌：</b>直接點撲克牌保留 0～5 張；選中的牌會上移，再點一次可取消。</li><li><b>換牌、收分：</b>未保留的牌換掉一次，依最高牌型計分，可直接按大／小挑戰，或按收分。</li>';
+document.querySelector('.dialog-body ol').innerHTML='<li><b>Google 登入：</b>每個帳號首次獲得 1,000 遊戲分。</li><li><b>開始發牌：</b>發牌前可用＋10／－10調整押分。下一局沿用上局押分，餘額不足則押剩餘積分；0 分不能開局。牌局開始後押分固定，獎分＝本局押分×倍率。</li><li><b>選擇不要的牌：</b>預設保留全部。點選不要的牌，牌會上移並標示「換掉」；再點一次可取消。</li><li><b>換牌、收分：</b>只換掉選中的牌，其餘保留；沒選牌則按「確定」保留全部。每局換牌一次，依最高牌型計分，可直接按大／小挑戰，或按收分。</li>';
 document.querySelectorAll('.dialog-body p')[2].textContent='每日可領 200 分，依台灣時間 00:00 換日，每帳號每天一次。進度儲存在 Firebase，重新登入會接續原牌局。此為復古風格重現，使用原創合成音效與範例倍率。';
-document.querySelector('.shortcut').textContent='鍵盤：1–5 保牌 · Space 開始／換牌 · C 收分 · ← 小 · → 大 · M 音效';
+document.querySelector('.shortcut').textContent='鍵盤：1–5 選擇不要的牌 · Space 開始／換牌 · C 收分 · ← 小 · → 大 · M 音效';
 
 function savePreferences(){try{localStorage.setItem('5pk-preferences',JSON.stringify({sound:sound.enabled,volume:sound.volume,crt:$('screen').classList.contains('crt')}));}catch{}}
 function renderSound(){ $('soundButton').setAttribute('aria-pressed',String(sound.enabled));$('soundButton').querySelector('span').textContent=`音效 ${sound.enabled?'開':'關'}`;$('volume').value=Math.round(sound.volume*100);$('volumeValue').value=`${Math.round(sound.volume*100)}%`;$('crtButton').setAttribute('aria-pressed',String($('screen').classList.contains('crt')));}
@@ -27,7 +27,7 @@ function message(){
   if(service.pending&&!busy)return ['正在確認上次操作','請按「確認上次操作」，不會重複扣分'];
   if(!connected)return ['連線中斷・請稍候','恢復連線後可繼續原牌局'];
   if(busy)return ['請稍候…','正在開牌與儲存進度'];
-  if(state.phase==='holding')return ['請選擇要保留的牌','直接點牌，保留的牌會上移，再按「換牌」'];
+  if(state.phase==='holding')return ['請選擇不要的牌',`已選 ${state.held.filter(h=>!h).length} 張換掉・${state.held.every(Boolean)?'按「確定」保留全部':'再點取消，選好後按「換牌」'}`];
   if(state.phase==='guess')return ['猜大或小・得分再加倍','也可以按「收分」領取目前得分'];
   if(state.phase==='win')return [state.doubleOutcome===true?'猜中了！得分加倍':`${state.result?.name||'中獎'}！恭喜得分`,state.doubles>=5?'已完成五次比大小，請按收分':'按「大／小」挑戰，或按「收分」領取'];
   if(state.credits<=0)return ['積分不足・今天打卡了嗎？','每日可領取 200 分，台灣時間 00:00 更新'];
@@ -43,7 +43,7 @@ function render(){
   for(const [key,rows]of [['payoutLeft',PAYTABLE.slice(0,5)],['payoutRight',PAYTABLE.slice(5)]]){html(key,rows.map(p=>`<div class="payout-row ${!busy&&state.result?.id===p.id?'active':''}"><span>${p.name}</span><strong>${number(p.multiplier)}<small>×</small></strong></div>`).join(''));}
   const [title,subtitle]=message();$('message').textContent=title;$('submessage').textContent=subtitle;
   const display=state.hand.length?state.hand:[8,9,10,11,12];
-  html('cards',display.map((card,i)=>`<div class="card-slot">${cardMarkup(card,{back:masked.has(i),held:state.phase==='holding'&&state.held[i],enabled:hold,index:i})}<div class="hold-indicator">${state.phase==='holding'&&state.held[i]?'HOLD':`－ ${i+1} －`}</div></div>`).join(''));
+  html('cards',display.map((card,i)=>`<div class="card-slot">${cardMarkup(card,{back:masked.has(i),discard:state.phase==='holding'&&!state.held[i],enabled:hold,index:i})}<div class="hold-indicator">${state.phase==='holding'?(!state.held[i]?'換掉':'保留'):`－ ${i+1} －`}</div></div>`).join(''));
   const doubling=state.phase==='guess'||state.doubleCard!==null||(busy&&masked.has('guess'));
   $('cards').hidden=doubling;$('doublePanel').hidden=!doubling;
   html('doubleCard',cardMarkup(state.doubleCard??0,{back:state.doubleCard===null||busy}));$('doubleStake').textContent=busy?'…':number(state.win);
@@ -51,14 +51,14 @@ function render(){
   $('betDown').disabled=!live||state.phase!=='ready'||selectedBet()<=Math.min(10,state.bet,state.credits);
   $('betUp').disabled=!live||state.phase!=='ready'||selectedBet()>=Math.min(state.credits,MAX_BET);
   $('betHint').textContent=state.phase!=='ready'?'本局押分已鎖定':state.credits===0?'積分不足':(draftBet??state.bet)>state.credits?'已降至剩餘積分':'下一局沿用押分';
-  $('startButton').querySelector('strong').textContent=state.phase==='holding'?'換 牌':'開 始';
+  $('startButton').querySelector('strong').textContent=state.phase==='holding'?(state.held.every(Boolean)?'確 定':'換 牌'):'開 始';
   $('collectButton').disabled=!live||!['win','guess'].includes(state.phase);
   $('smallButton').disabled=$('bigButton').disabled=!live||!['win','guess'].includes(state.phase)||state.doubles>=5;
   const claimed=state.lastDaily===taiwanDate();$('dailyButton').disabled=!live||state.phase!=='ready'||claimed;$('dailyButton').textContent=claimed?'今日已領 ＋200':'每日領取 ＋200';
   $('retryButton').hidden=!service?.pending||busy;$('retryButton').disabled=!connected;
   $('logoutButton').hidden=!user;$('logoutButton').disabled=busy;$('loginButton').hidden=Boolean(user);
   $('roundInfo').textContent=`局數 ${String(state.rounds).padStart(4,'0')}`;
-  $('bottomHint').textContent=innerWidth<600?'點擊牌面保留・換牌一次':'按 1–5 保牌・空白鍵開始';
+  $('bottomHint').textContent=innerWidth<600?'點選不要的牌・上移即換掉':'按 1–5 選擇不要的牌・空白鍵開始';
   if(user)$('accountName').textContent=user.displayName||'玩家';
   $('saveStatus').textContent=user?(busy?'正在儲存…':connected?'Firebase 已連線・進度自動儲存':'連線中斷'):'登入後同步遊戲進度';
 }
@@ -95,9 +95,9 @@ async function execute(action,payload={}){
   }catch(error){if(token!==animationId)return;busy=false;masked.clear();notify('操作未完成',errorMessage(error));}
   finally{$('screen').classList.remove('is-processing');if(token===animationId&&pendingState){if(pendingState.revision>state.revision){state=pendingState;draftBet=null;}pendingState=null;render();}}
 }
-function hold(i){if(busy||!user||!service||!connected||state.phase!=='holding')return;state=toggleHold(state,i);notification=null;void sound.unlock();sound.play(state.held[i]?'hold':'release');render();}
+function selectDiscard(i){if(busy||!user||!service||!connected||state.phase!=='holding')return;state=toggleHold(state,i);notification=null;void sound.unlock();sound.play(state.held[i]?'release':'hold');render();}
 function start(){if($('startButton').disabled)return;execute(state.phase==='holding'?'draw':'deal',state.phase==='holding'?{held:[...state.held]}:{bet:selectedBet()});}
-$('cards').addEventListener('click',e=>{const b=e.target.closest('[data-card]');if(b)hold(Number(b.dataset.card));});
+$('cards').addEventListener('click',e=>{const b=e.target.closest('[data-card]');if(b)selectDiscard(Number(b.dataset.card));});
 $('retryButton').onclick=()=>execute('retry');
 $('betDown').onclick=()=>changeBet(-10);$('betUp').onclick=()=>changeBet(10);
 $('startButton').onclick=start;$('collectButton').onclick=()=>execute('collect');$('smallButton').onclick=()=>execute('guess',{choice:'small'});$('bigButton').onclick=()=>execute('guess',{choice:'big'});$('dailyButton').onclick=()=>execute('daily');
@@ -106,33 +106,40 @@ $('crtButton').onclick=()=>{$('screen').classList.toggle('crt');savePreferences(
 $('helpButton').onclick=()=>{$('helpDialog').showModal();};$('closeHelp').onclick=()=>{$('helpDialog').close();};$('helpDialog').addEventListener('click',e=>{if(e.target===$('helpDialog')){const b=$('helpDialog').getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)$('helpDialog').close();}});
 $('volume').oninput=e=>{sound.volume=Number(e.target.value)/100;savePreferences();renderSound();};$('testSound').onclick=async()=>{sound.enabled=true;await sound.unlock();sound.play('win');savePreferences();renderSound();};
 $('fullscreenButton').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else notify('此瀏覽器未提供全螢幕','可使用瀏覽器選單隱藏工具列');}catch{notify('無法進入全螢幕','可繼續在目前視窗遊玩');}};
-document.addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||$('helpDialog').open||['INPUT','TEXTAREA','SELECT','BUTTON'].includes(document.activeElement?.tagName))return;const key=e.key.toLowerCase();if(/^[1-5]$/.test(key)){e.preventDefault();hold(Number(key)-1);}else if(key===' '){e.preventDefault();start();}else if(key==='c')$('collectButton').click();else if(key==='arrowleft'){e.preventDefault();$('smallButton').click();}else if(key==='arrowright'){e.preventDefault();$('bigButton').click();}else if(key==='m')$('soundButton').click();});
+document.addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||($('helpDialog').open||$('loginDialog').open)||['INPUT','TEXTAREA','SELECT','BUTTON'].includes(document.activeElement?.tagName))return;const key=e.key.toLowerCase();if(/^[1-5]$/.test(key)){e.preventDefault();selectDiscard(Number(key)-1);}else if(key===' '){e.preventDefault();start();}else if(key==='c')$('collectButton').click();else if(key==='arrowleft'){e.preventDefault();$('smallButton').click();}else if(key==='arrowright'){e.preventDefault();$('bigButton').click();}else if(key==='m')$('soundButton').click();});
 document.addEventListener('pointerdown',()=>{void sound.unlock();},{once:true});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render();});window.addEventListener('resize',()=>{render();});setInterval(()=>{if(!busy)render();},30000);
 renderSound();render();
 
 async function boot(){
   if(document.documentElement.dataset.localPreview==='true'){
-    const {LocalPreviewService}=await import('./game-service.js?v=2.1.0');service=new LocalPreviewService();state=await service.load();user={displayName:'本機預覽・不連接帳號'};connected=true;$('logoutButton').hidden=true;render();return;
+    const {LocalPreviewService}=await import('./game-service.js?v=2.1.1');service=new LocalPreviewService();state=await service.load();user={displayName:'本機預覽・不連接帳號'};connected=true;$('logoutButton').hidden=true;render();return;
   }
   const {initializeApp}=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js');
   const authAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js');
   const databaseAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js');
-  const {firebaseConfig}=await import('./firebase-config.js');const {ScriptGameService}=await import('./secure-service.js?v=2.1.0');
+  const {firebaseConfig}=await import('./firebase-config.js');const {ScriptGameService}=await import('./secure-service.js?v=2.1.1');
   const app=initializeApp(firebaseConfig),auth=authAPI.getAuth(app),db=databaseAPI.getDatabase(app);auth.languageCode='zh-TW';
   databaseAPI.onValue(databaseAPI.ref(db,'.info/connected'),snapshot=>{connected=snapshot.val()===true;render();});
-  $('loginButton').disabled=false;$('accountName').textContent='登入，接續你的遊戲';
-  $('loginButton').onclick=()=>{
-    if(/Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent)){notify('請用 Chrome 或 Safari 登入','在右上角選單選擇「以外部瀏覽器開啟」');return;}
+  $('loginButton').disabled=false;$('welcomeLogin').disabled=false;$('accountName').textContent='登入，接續你的遊戲';
+  let loginPending=false;
+  const showLogin=()=>{if(!$('loginDialog').open)$('loginDialog').showModal();};
+  const login=()=>{
+    if(loginPending||auth.currentUser)return;
+    showLogin();
+    if(/Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent)){$('loginStatus').textContent='請在右上角選單選擇「以外部瀏覽器開啟」，再用 Chrome 或 Safari 登入。';return;}
     const provider=new authAPI.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
     // Popup must originate directly in this click event, before any awaited work.
-    const promise=authAPI.signInWithPopup(auth,provider);$('loginButton').disabled=true;notification=null;
-    promise.catch(error=>notify('登入未完成',errorMessage(error))).finally(()=>{$('loginButton').disabled=false;});
+    loginPending=true;$('loginButton').disabled=$('welcomeLogin').disabled=true;$('welcomeLogin').textContent='正在登入…';$('loginStatus').textContent='請在 Google 視窗中選擇帳號。';notification=null;
+    authAPI.signInWithPopup(auth,provider).catch(error=>{$('loginStatus').textContent=errorMessage(error);}).finally(()=>{loginPending=false;$('loginButton').disabled=$('welcomeLogin').disabled=false;$('welcomeLogin').textContent='Google 登入';});
   };
+  $('loginButton').onclick=()=>{showLogin();};$('welcomeLogin').onclick=login;
+  $('laterLogin').onclick=()=>{$('loginDialog').close();};
   $('logoutButton').onclick=async()=>{if(busy)return;await authAPI.signOut(auth);};
   authAPI.onAuthStateChanged(auth,async nextUser=>{
     const token=++animationId;service?.dispose?.();unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();draftBet=null;busy=false;masked.clear();pendingState=null;notification=null;render();
-    if(!user){$('accountName').textContent='登入，接續你的遊戲';return;}
+    if(!user){$('accountName').textContent='登入，接續你的遊戲';$('loginStatus').textContent='按下 Google 登入即可開始，遊戲進度會自動儲存。';showLogin();return;}
+    if($('loginDialog').open)$('loginDialog').close();
     const currentService=new ScriptGameService(databaseAPI,db,user);
     try{
       const saved=await currentService.load();if(token!==animationId){currentService.dispose();return;}state=saved;service=currentService;render();
