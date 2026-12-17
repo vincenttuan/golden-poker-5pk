@@ -59,11 +59,12 @@ browser smoke check confirmed automatic signed-out login dialog, disabled play,
 v2.5.1 and no transfer entry or console errors. No player bets or transfers were
 performed. Backend version 10 and existing authorization rules remain unchanged.
 
-## Unreleased backend request-budget draft
+## Backend request-budget changes (initial local measurements)
 
-This section describes a local draft, not the deployed v2.5.1 backend. No cloud
-tests or deployment were run after the shared owner's daily URL Fetch quota error
-was reported. A successful doGet cannot demonstrate game-command availability.
+This section records initial local evidence, prepared while the deployed backend
+was version 10. Cloud tests were paused after the shared owner's daily URL Fetch
+quota error; the later bounded release checks are recorded below. A successful
+doGet cannot demonstrate game-command availability.
 Official quotas are per user and reset 24 hours after the first request:
 https://developers.google.com/apps-script/guides/services/quotas
 
@@ -93,7 +94,7 @@ cache loss, malformed cache, lost write replies, duplicate authentication and
 unbiased range rejection. Actual Apps Script latency, cold starts, CacheService
 cost and multiplayer behavior remain unmeasured for this draft.
 
-## Quota reduction candidate, 2026-12-18 (not deployed)
+## Quota reduction release, 2026-12-18
 
 148 local tests pass (`node --test tests/*.test.mjs`). The quota tests model RTDB
 null/empty-node removal and object-key sorting; projection equality compares
@@ -164,8 +165,28 @@ stop with no retry or additional cleanup calls. The happy path uses one
 Properties read, no Properties writes, and no Cache calls.
 This establishes owner database access/CAS/serialization only, not authenticated
 gameplay timing or load capacity. Production deployment and an authenticated
-endpoint check remain separate coordinated gates. No live requests, real player
-actions, rule changes, new scopes, triggers or transfer enablement were made here.
+endpoint check are separate from that database check. Local preparation made no
+live requests, real player actions, rule changes, new scopes, triggers or transfer
+enablement changes.
+
+### Recorded release verification (Asia/Taipei)
+
+Fixed backend source: commit cdd8ed98aa8a9d4c31a6935a12af0e719b4456e4;
+Code.gs SHA-256 (UTF-8 LF git blob):
+`a41eeb88cfc717cd622405f814c6b867339006fcfc9a9f4bde9a0b136dc32be8`.
+The coordinated owner IAB deployment reported:
+
+- 00:37:42: pure runtime verified; zero URL Fetch/Properties/Cache calls, once.
+- 00:38:04: isolated CAS verified; five URL Fetch calls, one Properties read,
+  synthetic fixture cleaned, once.
+- 00:39: existing Apps Script deployment updated to version 11. Manifest,
+  scopes, rules and flags unchanged; no real player actions.
+
+A single formal GET subsequently returned
+`{"service":"golden-5pk-secure-game","version":2,"quotaVersion":1}`.
+This identifies the new backend, not a successful authenticated transaction or
+a daily quota reset. No additional runtime, human gameplay or multiplayer load
+test was run. The frontend remains v2.5.2, already verified at commit 14f657d.
 
 Quota reference requested by the user:
 https://developers.google.com/apps-script/guides/services/quotas?hl=zh-tw
