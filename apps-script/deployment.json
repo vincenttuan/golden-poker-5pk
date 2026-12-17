@@ -1,15 +1,24 @@
 {
-  "version":2,
-  "scriptId":"1rm3loaGBJKDotJXaUGO0_E4xrn0kE4KZ9odQPsI7pJPqMp9EtOGYwxRy",
-  "projectId":"golden-5pk-vincenttuan",
-  "status":"awaiting-owner-oauth-approval",
-  "enabled":false,
-  "unitTestsPassed":40,
-  "rulesAssertionsPassed":88,
-  "localUIVerified":["deal deducts 10","hold feedback immediate","draw preserves held card","console has no errors"],
-  "runtimeVerified":false,
-  "httpVerified":false,
-  "rulesDeployed":false,
-  "pagesDeployed":false,
-  "googlePlayerFlowVerified":false
+  "version": 2,
+  "scriptId": "1rm3loaGBJKDotJXaUGO0_E4xrn0kE4KZ9odQPsI7pJPqMp9EtOGYwxRy",
+  "projectId": "golden-5pk-vincenttuan",
+  "status": "backend-deployed-awaiting-pages",
+  "enabled": false,
+  "unitTestsPassed": 40,
+  "rulesAssertionsPassed": 88,
+  "localUIVerified": [
+    "deal deducts 10",
+    "hold feedback immediate",
+    "draw preserves held card",
+    "console has no errors"
+  ],
+  "runtimeVerified": true,
+  "httpVerified": true,
+  "rulesDeployed": true,
+  "pagesDeployed": false,
+  "googlePlayerFlowVerified": false,
+  "deploymentId": "AKfycbxLuEkmcAxDevH_zPYgKI8zGPwfvq-aRVWHLDCewKAnhlRjJ2xDGR6V8HxQvhJJhQM0bQ",
+  "url": "https://script.google.com/macros/s/AKfycbxLuEkmcAxDevH_zPYgKI8zGPwfvq-aRVWHLDCewKAnhlRjJ2xDGR6V8HxQvhJJhQM0bQ/exec",
+  "appsScriptVersion": 1,
+  "runtimeVerifiedOn": "2026-12-17"
 }

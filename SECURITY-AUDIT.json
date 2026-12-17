@@ -1,9 +1,27 @@
 {
-  "score":4,
-  "summary":"本地 40 項程式測試與 RTDB emulator 88 個權限斷言通過。禁止客戶端寫分與讀私牌；實際部署授權、HTTP 探測與真人登入尚待完成。此評分不代表零風險。",
-  "findings":[
-    {"check":"Resource Exhaustion/DoS","severity":"moderate","issue":"Apps Script 公開入口仍受擁有者共用配額限制；無效呼叫也可能消耗配額。","recommendation":"監測實際延遲和執行失敗；擴大使用前遷移至可驗證 App Check、邊緣限流的後端。"},
-    {"check":"Authority Source / Migration","severity":"moderate","issue":"試玩版移入分數無法追溯驗證；標示 unverified 並保留原存檔。","recommendation":"保留遷移標記；不將舊分數當作經驗證的競賽或兌換依據。"}
+  "score": 4,
+  "summary": "40 項程式測試與 RTDB emulator 88 個權限斷言通過。實際 Apps Script OAuth、ETag、回執驗證通過；唯讀規則已部署。正式玩家登入與前端切換驗證進行中。此評分不代表零風險。",
+  "findings": [
+    {
+      "check": "Resource Exhaustion/DoS",
+      "severity": "moderate",
+      "issue": "Apps Script 公開入口仍受擁有者共用配額限制；無效呼叫也可能消耗配額。",
+      "recommendation": "監測實際延遲和執行失敗；擴大使用前遷移至可驗證 App Check、邊緣限流的後端。"
+    },
+    {
+      "check": "Authority Source / Migration",
+      "severity": "moderate",
+      "issue": "試玩版移入分數無法追溯驗證；標示 unverified 並保留原存檔。",
+      "recommendation": "保留遷移標記；不將舊分數當作經驗證的競賽或兌換依據。"
+    }
   ],
-  "passed":["create/update/delete 全部客戶端寫入拒絕","UID 由 Google 驗證 token 決定","玩家不能讀父層、他人或私密牌組","命令欄位、類型、大小有界","牌局與回執原子提交","重送與過期版本不可重複扣分","每日日期使用伺服器台灣時區"]
+  "passed": [
+    "create/update/delete 全部客戶端寫入拒絕",
+    "UID 由 Google 驗證 token 決定",
+    "玩家不能讀父層、他人或私密牌組",
+    "命令欄位、類型、大小有界",
+    "牌局與回執原子提交",
+    "重送與過期版本不可重複扣分",
+    "每日日期使用伺服器台灣時區"
+  ]
 }
