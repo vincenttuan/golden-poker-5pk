@@ -7,6 +7,13 @@ function fixture(fetcher,timeout=50){
   const service=new ScriptGameService(api,{},user,{fetcher,storage,timeout});
   const emit=s=>listeners.get('accounts/tester/public')({val:()=>s});return {service,emit,saved,storage};
 }
+test('native fetch is invoked with the browser global receiver',async()=>{
+  const original=globalThis.fetch;
+  globalThis.fetch=async function(){assert.equal(this,globalThis);return {ok:true,json:async()=>({ok:false,error:{code:'conflict',message:'checked'}})};};
+  const f=fixture(undefined);
+  try{await f.service.load();await assert.rejects(f.service.execute('deal',{},0),{code:'conflict'});}
+  finally{globalThis.fetch=original;f.service.dispose();}
+});
 test('realtime receipt returns before delayed HTTP with no speculative balance',async()=>{
   const f=fixture(()=>new Promise(()=>{}));await f.service.load();const promise=f.service.execute('deal',{},0);assert.equal(f.service.latest.credits,1000);
   const id=f.service.pending.requestId;f.emit({...f.saved,credits:990,revision:1,receipts:{[id]:1}});

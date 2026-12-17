@@ -220,8 +220,12 @@ function setupBackend(){
   databaseRequest('/serviceStatus');console.log('後端初始化完成。');
 }
 function enableBackend(){
+  // Editor execution returns a /dev URL from getService().getUrl(). Only use
+  // the explicitly configured, published /exec endpoint.
+  const apiUrl=databaseRequest('/serviceStatus').value?.apiUrl;
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(apiUrl||''))throw new Error('請先設定正式 /exec 後端網址。');
   setupBackend();PropertiesService.getScriptProperties().setProperty('GAME_ENABLED','true');
-  databaseRequest('/serviceStatus','put',{gameEnabled:true,version:2,apiUrl:ScriptApp.getService().getUrl()});
+  databaseRequest('/serviceStatus','put',{gameEnabled:true,version:2,apiUrl});
   console.log('安全遊戲已啟用。');
 }
 function verifyBackendRuntime(){

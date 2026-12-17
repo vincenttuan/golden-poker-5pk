@@ -1,7 +1,7 @@
 import {normalizeState} from './engine.js';
 const error=(code,message)=>Object.assign(new Error(message),{code});
 export class ScriptGameService {
-  constructor(api,db,user,{fetcher=fetch,storage=globalThis.sessionStorage,timeout=20000}={}){
+  constructor(api,db,user,{fetcher=(...args)=>globalThis.fetch(...args),storage=globalThis.sessionStorage,timeout=20000}={}){
     this.api=api;this.db=db;this.user=user;this.fetcher=fetcher;this.storage=storage;this.timeout=timeout;
     this.key='5pk-pending:'+user.uid;this.listeners=new Set();this.waiters=new Set();this.latest=null;this.status=null;this.pending=null;this.closed=false;
     try{this.pending=JSON.parse(storage?.getItem(this.key)||'null');}catch{}
