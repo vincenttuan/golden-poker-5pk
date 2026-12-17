@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {evaluate,freshState,deal,draw,toggleHold,collect,startDouble,guess,claimDaily,taiwanDate,normalizeState,validSaved,shuffledDeck} from '../dist/engine.js';
-import {reduceAction,FirebaseGameService} from '../dist/game-service.js';
+import {reduceAction} from '../dist/game-service.js';
 const c=(r,s=0)=>s*13+r-2;
 const cases=[['royal',[[10,0],[11,0],[12,0],[13,0],[14,0]]],['straightFlush',[[14,1],[2,1],[3,1],[4,1],[5,1]]],['four',[[9,0],[9,1],[9,2],[9,3],[2,0]]],['fullHouse',[[8,0],[8,1],[8,2],[5,0],[5,1]]],['flush',[[2,1],[5,1],[8,1],[11,1],[14,1]]],['straight',[[14,0],[2,1],[3,2],[4,3],[5,0]]],['three',[[7,0],[7,1],[7,2],[5,3],[14,0]]],['twoPair',[[2,0],[2,1],[3,2],[3,3],[8,0]]],['highPair',[[11,0],[11,1],[2,2],[5,3],[8,0]]],['none',[[10,0],[10,1],[2,2],[5,3],[8,0]]]];
 for(const [expected,hand] of cases)test(`牌型 ${expected}`,()=>assert.equal(evaluate(hand.map(([r,s])=>c(r,s))).id,expected));
@@ -17,6 +17,3 @@ test('牌局中不能領每日獎勵',()=>{const s=deal(freshState());assert.equ
 test('Firebase 移除空陣列及 null 後仍可讀回',()=>{const s={...freshState()};delete s.hand;delete s.deck;delete s.result;delete s.doubleCard;assert.equal(validSaved(normalizeState(s)),true);assert.equal(validSaved({...s,credits:-1}),false);});
 test('洗牌完整、無重複',()=>{for(let i=0;i<100;i++){const deck=shuffledDeck();assert.equal(new Set(deck).size,52);assert.equal(deck.length,52);}});
 test('操作合約拒絕非法保牌與未知操作',()=>{assert.throws(()=>reduceAction(freshState(),'setBalance',{credits:99999}));assert.throws(()=>reduceAction(deal(freshState()),'draw',{held:[true]}));});
-function fakeDatabase(initial=null){let value=initial;return {get value(){return value;},ref:(_db,path)=>path,serverTimestamp:()=>1234,onValue:()=>()=>{},runTransaction:async(_ref,fn)=>{const next=fn(value);if(next===undefined)return {committed:false,snapshot:{val:()=>value}};value=JSON.parse(JSON.stringify(next));return {committed:true,snapshot:{val:()=>value}};}};}
-test('首次初始化只發一次 1000，重新載入不補分',async()=>{const db=fakeDatabase();const svc=new FirebaseGameService(db,{},'user');let s=await svc.load();assert.equal(s.credits,1000);s=await svc.execute('deal',{},0,'r1');assert.equal((await svc.load()).credits,990);assert.equal((await svc.load()).phase,'holding');});
-test('相同操作 ID 不重扣；過期 revision 拒絕',async()=>{const db=fakeDatabase();const svc=new FirebaseGameService(db,{},'user');await svc.load();const a=await svc.execute('deal',{},0,'r1');const b=await svc.execute('deal',{},0,'r1');assert.deepEqual(a,b);await assert.rejects(svc.execute('draw',{held:[false,false,false,false,false]},0,'r2'));});

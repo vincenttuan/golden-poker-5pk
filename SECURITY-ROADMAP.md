@@ -1,3 +1,5 @@
+> 此文件保留試玩版歷史議題；目前實作與限制請見 SECURITY-ARCHITECTURE.md。正式啟用狀態以 apps-script/deployment.json 為準。
+
 # 5PK 試玩版安全議題與 Apps Script 遷移
 
 使用者明確要求先提供前端運算、Firebase 存檔的可玩原型。本文件記錄尚未解決的問題，不表示目前已具備伺服器防作弊。

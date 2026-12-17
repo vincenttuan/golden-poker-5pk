@@ -1,0 +1,37 @@
+import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';import {createHmac,randomUUID} from 'node:crypto';
+const source=readFileSync(new URL('../apps-script/Code.gs',import.meta.url),'utf8');
+function runtime(){
+ const records=new Map(),calls=[],properties=new Map([['DRAW_SECRET','test-secret'],['GAME_ENABLED','true']]);
+ const c=vm.createContext({console,Date,Intl,Uint32Array,JSON,Map,Set,ContentService:{MimeType:{JSON:'json'},createTextOutput:s=>({setMimeType:()=>JSON.parse(s)})},
+ PropertiesService:{getScriptProperties:()=>({getProperty:k=>properties.get(k),setProperty:(k,v)=>properties.set(k,v)})},
+ ScriptApp:{getOAuthToken:()=>'owner-test-token'},
+ Utilities:{getUuid:randomUUID,computeHmacSha256Signature:(s,key)=>Array.from(createHmac('sha256',key).update(s).digest()),base64DecodeWebSafe:s=>Buffer.from(s,'base64url'),newBlob:b=>({getDataAsString:()=>b.toString()})},
+ UrlFetchApp:{fetch:(url,o)=>{
+  calls.push({url,options:o});let code=200,value,etag;
+  if(url.includes('accounts:lookup')){value={users:[{localId:'alice',emailVerified:true,providerUserInfo:[{providerId:'google.com'}]}]};}
+  else{const key=new URL(url).pathname,old=records.get(key);etag=String(old?.revision||0);
+   if(o.method==='put'){if(o.headers['if-match']!==etag){code=412;value=old?.value||null;}else{value=JSON.parse(o.payload);records.set(key,{value,revision:Number(etag)+1});etag=String(Number(etag)+1);}}
+   else value=old?.value||null;
+  }
+  return {getResponseCode:()=>code,getContentText:()=>JSON.stringify(value),getAllHeaders:()=>({ETag:etag})};
+ }}});vm.runInContext(source,c);return {c,calls,records,properties};
+}
+const token=(extra={})=>'e30.'+Buffer.from(JSON.stringify({aud:'golden-5pk-vincenttuan',iss:'https://securetoken.google.com/golden-5pk-vincenttuan',sub:'alice',exp:Date.now()/1000+3600,firebase:{sign_in_provider:'google.com'},...extra})).toString('base64url')+'.test';
+const command=action=>({action,revision:0,payload:{},requestId:'r-'+randomUUID()});
+function post(r,c,idToken=token()){r.c.event={postData:{contents:JSON.stringify({idToken,command:c})}};return vm.runInContext('doPost(event)',r.c);}
+test('Apps Script authenticates, stores private deck and exposes safe projection',()=>{
+ const r=runtime();assert.equal(post(r,command('init')).state.credits,1000);
+ const c=command('deal'),a=post(r,c),b=post(r,c);assert.equal(a.ok,true);assert.equal(a.state.credits,990);assert.equal(b.state.credits,990);assert.equal(a.state.deck,undefined);
+ assert.equal(r.records.get('/accounts/alice.json').value.game.deck.length,47);
+ assert.ok(r.calls.filter(c=>c.url.includes('accounts/alice')).every(c=>c.options.headers.Authorization==='Bearer owner-test-token'));
+ assert.ok(!JSON.stringify(a).includes('owner-test-token'));assert.ok(!source.includes('LockService'));
+});
+test('wrong audience, provider, UID or expired token rejected before database',()=>{
+ for(const extra of [{aud:'other'},{iss:'other'},{sub:'bob'},{exp:1},{firebase:{sign_in_provider:'password'}}]){
+  const r=runtime(),result=post(r,command('init'),token(extra));assert.equal(result.error.code,'unauthenticated');assert.equal(r.records.size,0);
+ }
+});
+test('malformed command rejected before URL fetch; maintenance fails closed',()=>{
+ const r=runtime();assert.equal(post(r,{...command('deal'),payload:{credits:99999}}).error.code,'invalid-argument');assert.equal(r.calls.length,0);
+ r.properties.set('GAME_ENABLED','false');assert.equal(post(r,command('init')).error.code,'maintenance');assert.equal(r.calls.length,0);
+});

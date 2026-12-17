@@ -1,6 +1,6 @@
 # 金撲克 5PK
 
-以台灣早期電子撲克為靈感的單人試玩版：深藍 CRT 畫面、保牌實體鍵、原創方波／三角波電子音效。不是特定原廠 ROM 的重製。
+以台灣早期電子撲克為靈感的復古遊戲：深藍 CRT 畫面、保牌實體鍵、原創方波／三角波電子音效。不是特定原廠 ROM 的重製。
 
 - 遊戲：https://vincenttuan.github.io/golden-poker-5pk/
 - 原始碼：https://github.com/vincenttuan/golden-poker-5pk
@@ -20,7 +20,7 @@
 
 - Firebase：`golden-5pk-vincenttuan`
 - Web App：`1:644110469594:web:70ded976f64772e080d8e3`
-- 預設資料路徑：`players/{uid}`，每人只能讀寫自己資料。
+- 預設資料路徑：`accounts/{uid}/public`，每人只能讀取自己的顯示資料；所有寫入由安全後端完成。
 - `npm test`：規則與存檔服務測試。
 - `npm run serve`：`http://localhost:5175/`，真實 Google 登入及 Firebase。請使用已授權的 localhost 網域。
 - `http://127.0.0.1:5175/__preview`：隔離的本機 UI 測試模式，不登入、不連 DB；重整重設。這個路徑由本機 server 注入，線上版本不存在。
@@ -30,16 +30,23 @@
 ## 程式結構
 
 - `dist/engine.js`：純牌型、洗牌與狀態轉換。
-- `dist/game-service.js`：動作介面與 Firebase transaction adapter。
+- `dist/secure-service.js`：Apps Script 命令傳輸、Realtime 提交確認、逾時恢復。
+- `dist/game-service.js`：僅限隔離的本機預覽模式。
+- `server/game.js`：後端計分、固定容量回執、每帳號原子提交。
+- `server/apps-script-adapter.js`：Google token 驗證、Firebase ETag 寫入、HMAC 隨機抽樣。
 - `dist/app.js`：UI、登入、顯示與動畫。
 - `dist/sound.js`：即時合成音效，沒有原機錄音或外部音訊檔。
 - `dist/cards.js`：牌面、點數與原創 SVG 人像。
-- `database.rules.json`：原型版 UID 隔離與基本欄位檢查。
-- `SECURITY-ROADMAP.md`：已知弱點及 Apps Script 遷移規格。
+- `database.rules.json`：只允許玩家讀自己的公開牌局，拒絕全部客戶端寫入。
+- `SECURITY-ARCHITECTURE.md`：安全邊界、多人效率、O(1) 定址、遷移與平台限制。
 
-## 試玩版界線
+## 安全版本切換
 
-目前前端仍決定牌組、輸贏、積分及每日日期。資料庫有帳號隔離，但尚不具備可信任計分或防作弊能力；這是使用者指定的試玩範圍。請保留安全議題，後續以伺服器計分取代前端寫入。沒有付費、現金或獎品兌換功能。
+安全版程式已完成，正式啟用狀態以 `apps-script/deployment.json` 為準。後端計算牌組、輸贏、積分及每日日期；UI 只送動作與保牌選擇。網站維持 GitHub Pages，Google 登入維持 Firebase。
+
+既有試玩分數保留並標示未驗證來源；未完成的舊發牌退 10 分，待收獎分自動收分，避免沿用已暴露的牌組。沒有付費、現金或獎品兌換功能。
+
+詳見 [安全與效能設計](SECURITY-ARCHITECTURE.md)、[部署步驟](apps-script/DEPLOY.md)。
 
 Firebase SDK 參考：
 - https://firebase.google.com/docs/auth/web/google-signin

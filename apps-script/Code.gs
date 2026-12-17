@@ -1,0 +1,239 @@
+// Generated; edit server sources, then run node scripts/build-apps-script.mjs
+const PAYTABLE = [
+  {id:'royal', name:'同花大順', en:'ROYAL FLUSH', multiplier:250},
+  {id:'straightFlush', name:'同花順', en:'STRAIGHT FLUSH', multiplier:50},
+  {id:'four', name:'四條', en:'FOUR OF A KIND', multiplier:25},
+  {id:'fullHouse', name:'葫蘆', en:'FULL HOUSE', multiplier:9},
+  {id:'flush', name:'同花', en:'FLUSH', multiplier:6},
+  {id:'straight', name:'順子', en:'STRAIGHT', multiplier:4},
+  {id:'three', name:'三條', en:'THREE OF A KIND', multiplier:3},
+  {id:'twoPair', name:'兩對', en:'TWO PAIRS', multiplier:2},
+  {id:'highPair', name:'J 以上一對', en:'JACKS OR BETTER', multiplier:1}
+];
+function evaluate(hand) {
+  if (hand.length!==5 || new Set(hand).size!==5 || hand.some(c=>!Number.isInteger(c)||c<0||c>51)) throw new Error('Invalid hand');
+  const ranks=hand.map(c=>c%13+2).sort((a,b)=>a-b);
+  const counts=new Map(); ranks.forEach(r=>counts.set(r,(counts.get(r)||0)+1));
+  const groups=[...counts.values()].sort((a,b)=>b-a);
+  const flush=hand.every(c=>Math.floor(c/13)===Math.floor(hand[0]/13));
+  const straight=counts.size===5 && (ranks[4]-ranks[0]===4 || ranks.join(',')==='2,3,4,5,14');
+  let id=null;
+  if(flush&&straight&&ranks[0]===10) id='royal';
+  else if(flush&&straight) id='straightFlush';
+  else if(groups[0]===4) id='four';
+  else if(groups[0]===3&&groups[1]===2) id='fullHouse';
+  else if(flush) id='flush';
+  else if(straight) id='straight';
+  else if(groups[0]===3) id='three';
+  else if(groups[0]===2&&groups[1]===2) id='twoPair';
+  else if([...counts].some(([r,n])=>r>=11&&n===2)) id='highPair';
+  return PAYTABLE.find(p=>p.id===id)||{id:'none',name:'未中獎',en:'NO WIN',multiplier:0};
+}
+function randomInt(n) {
+  const a=new Uint32Array(1); const ceiling=Math.floor(4294967296/n)*n;
+  do { crypto.getRandomValues(a); } while(a[0]>=ceiling);
+  return a[0]%n;
+}
+function shuffledDeck() {
+  const deck=Array.from({length:52},(_,i)=>i);
+  for(let i=51;i>0;i--){const j=randomInt(i+1);[deck[i],deck[j]]=[deck[j],deck[i]];}
+  return deck;
+}
+function freshState() {return {version:1,credits:1000,bet:10,phase:'ready',hand:[],deck:[],held:[false,false,false,false,false],win:0,result:null,rounds:0,doubles:0,doubleCard:null,doubleOutcome:null,lastDaily:''};}
+function taiwanDate(now=Date.now()){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));}
+function claimDaily(s,now=Date.now()){const today=taiwanDate(now);return s.phase==='ready'&&s.lastDaily!==today?{...s,credits:s.credits+200,lastDaily:today}:s;}
+function normalizeState(s){return s?{...freshState(),...s,hand:s.hand||[],deck:s.deck||[],held:s.held||[false,false,false,false,false]}:null;}
+function deal(s,deck=shuffledDeck()) {
+  if(s.phase!=='ready'||s.credits<s.bet) return s;
+  if(deck.length!==52||new Set(deck).size!==52||deck.some(c=>!Number.isInteger(c)||c<0||c>51)) throw new Error('Invalid deck');
+  return {...s,credits:s.credits-s.bet,hand:deck.slice(0,5),deck:deck.slice(5),held:[false,false,false,false,false],phase:'holding',win:0,result:null,doubles:0,doubleCard:null,doubleOutcome:null};
+}
+function toggleHold(s,i) {if(s.phase!=='holding'||!Number.isInteger(i)||i<0||i>4)return s;return {...s,held:s.held.map((v,k)=>k===i?!v:v)};}
+function draw(s) {
+  if(s.phase!=='holding') return s;
+  const deck=[...s.deck];const hand=s.hand.map((c,i)=>s.held[i]?c:deck.shift());const result=evaluate(hand);const win=s.bet*result.multiplier;
+  return {...s,hand,deck,win,result,phase:win?'win':'ready',rounds:s.rounds+1};
+}
+function collect(s) {return ['win','guess'].includes(s.phase)?{...s,credits:s.credits+s.win,win:0,phase:'ready'}:s;}
+function startDouble(s) {return s.phase==='win'&&s.doubles<5?{...s,phase:'guess',doubleCard:null,doubleOutcome:null}:s;}
+function guess(s,choice,card) {
+  if(s.phase!=='guess'||!['big','small'].includes(choice))return s;
+  if(card===undefined){const pool=Array.from({length:52},(_,i)=>i).filter(c=>c%13+2!==7);card=pool[randomInt(pool.length)];}
+  if(!Number.isInteger(card)||card<0||card>51||card%13+2===7)throw new Error('Invalid double card');
+  const rank=card%13+2;const actual=rank>=8&&rank<=13?'big':'small';const success=choice===actual;
+  return {...s,win:success?s.win*2:0,phase:success?'win':'ready',doubles:s.doubles+1,doubleCard:card,doubleOutcome:success};
+}
+function validSaved(s) {
+  if(!s||s.version!==1||!['ready','holding','win','guess'].includes(s.phase))return false;
+  if(!['credits','win','rounds','doubles'].every(k=>Number.isSafeInteger(s[k])&&s[k]>=0)||s.doubles>5||s.bet!==10)return false;
+  if(!Array.isArray(s.hand)||![0,5].includes(s.hand.length)||!Array.isArray(s.deck)||!Array.isArray(s.held)||s.held.length!==5||s.held.some(v=>typeof v!=='boolean'))return false;
+  const cards=[...s.hand,...s.deck];if(cards.some(c=>!Number.isInteger(c)||c<0||c>51)||new Set(cards).size!==cards.length)return false;
+  if(s.phase!=='ready'&&s.hand.length!==5)return false;
+  if(s.phase==='holding'&&(s.deck.length!==47||s.win!==0))return false;
+  if(['win','guess'].includes(s.phase)&&s.win<=0)return false;
+  return true;
+}
+
+
+class GameError extends Error {constructor(code,message){super(message);this.code=code;}}
+const fail=(code,message)=>{throw new GameError(code,message);};
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const actions=new Set(['init','deal','draw','collect','double','guess','daily']);
+function validateCommand(c){
+  if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).some(k=>!['action','payload','revision','requestId'].includes(k))||!actions.has(c.action)||
+    !Number.isSafeInteger(c.revision)||c.revision<0||typeof c.requestId!=='string'||!/^r-[a-f0-9-]{36}$/.test(c.requestId))fail('invalid-argument','操作格式錯誤。');
+  const p=c.payload;
+  if(!p||typeof p!=='object'||Array.isArray(p))fail('invalid-argument','操作資料錯誤。');
+  const keys=Object.keys(p);
+  if(c.action==='draw'){
+    if(keys.length!==1||keys[0]!=='held'||!Array.isArray(p.held)||p.held.length!==5||p.held.some(v=>typeof v!=='boolean'))fail('invalid-argument','保牌資料錯誤。');
+  }else if(c.action==='guess'){
+    if(keys.length!==1||keys[0]!=='choice'||!['big','small'].includes(p.choice))fail('invalid-argument','請選擇大或小。');
+  }else if(keys.length)fail('invalid-argument','不接受自訂分數、時間或牌面。');
+  return c;
+}
+function publicState(record){
+  const s=normalizeState(record.game),result=s.result;
+  // Explicit allow-list: future private fields cannot leak through object spread.
+  return {version:2,credits:s.credits,bet:10,phase:s.phase,hand:s.hand,held:s.held,win:s.win,result,
+    rounds:s.rounds,doubles:s.doubles,doubleCard:s.doubleCard,doubleOutcome:s.doubleOutcome,lastDaily:s.lastDaily,
+    revision:record.revision,updatedAt:record.updatedAt,receipts:record.acks||{},migrated:!!record.migration};
+}
+function initializeRecord(legacy,now){
+  let game=freshState(),migration=null;
+  if(legacy){
+    const s=normalizeState(legacy);
+    if(!validSaved(s)||s.credits>1e9||s.win>80000||typeof s.lastDaily!=='string'||(s.lastDaily&&!/^\d{4}-\d{2}-\d{2}$/.test(s.lastDaily)))fail('migration-required','舊存檔需要檢查，原資料已保留。');
+    // Prototype decks were browser-readable: never continue them as trusted games.
+    const settlement=['win','guess'].includes(s.phase)?s.win:s.phase==='holding'?10:0;
+    game={...game,credits:s.credits+settlement,rounds:s.rounds,lastDaily:s.lastDaily};
+    migration={source:'client-prototype',unverified:true,at:now,previousPhase:s.phase,settlement};
+  }
+  const record={schema:2,game,revision:0,createdAt:now,updatedAt:now,receipts:{},acks:{},order:[],migration};
+  record.public=publicState(record);return record;
+}
+function planAction(record,command,env){
+  const c=validateCommand(command),fingerprint=JSON.stringify([c.action,c.revision,c.payload]);
+  if(c.action==='init')return {record,duplicate:true};
+  if(own(record.receipts||{},c.requestId)){
+    if(record.receipts[c.requestId].fingerprint!==fingerprint)fail('request-reused','操作識別碼已被使用。');
+    return {record,duplicate:true};
+  }
+  if(record.revision!==c.revision)fail('conflict','另一個視窗已更新牌局，已同步最新進度。');
+  if(record.lastActionAt&&env.now-record.lastActionAt<220)fail('rate-limited','操作太快，請稍候再試。');
+  let s=normalizeState(record.game);
+  if(!validSaved(s))fail('data-loss','雲端牌局需要檢查。');
+  const phases={deal:['ready'],draw:['holding'],collect:['win','guess'],double:['win'],guess:['guess'],daily:['ready']};
+  if(!phases[c.action].includes(s.phase))fail('failed-precondition','目前牌局不能執行這個操作。');
+  if(c.action==='deal'){
+    if(s.credits<10)fail('failed-precondition','積分不足 10 分。');
+    s=deal(s,env.deck());
+  }else if(c.action==='draw')s=draw({...s,held:c.payload.held});
+  else if(c.action==='collect')s=collect(s);
+  else if(c.action==='double'){
+    if(s.doubles>=5)fail('failed-precondition','已比倍五次，請收分。');
+    s=startDouble(s);
+  }else if(c.action==='guess')s=guess(s,c.payload.choice,env.card());
+  else {
+    if(s.lastDaily===taiwanDate(env.now))fail('already-claimed','今天已經領過 200 分。');
+    s=claimDaily(s,env.now);
+  }
+  if(!validSaved(s)||s.credits>1e9)fail('out-of-range','積分超過可處理範圍，請聯絡開發者。');
+  const revision=record.revision+1,receipts={...record.receipts},acks={...record.acks},order=[...(record.order||[])];
+  receipts[c.requestId]={fingerprint,revision};acks[c.requestId]=revision;order.push(c.requestId);
+  // Constant upper bound on receipt lookup/serialization/storage. Evicted replays
+  // still fail the monotonic revision check, so eviction never allows double debit.
+  if(order.length>16){const old=order.shift();delete receipts[old];delete acks[old];}
+  const next={...record,game:s,revision,updatedAt:env.now,lastActionAt:env.now,receipts,acks,order};
+  next.public=publicState(next);return {record:next,duplicate:false};
+}
+
+// Account-local optimistic transaction; no ScriptLock and no all-player queries.
+function applyCommand(store,uid,command,env){
+  validateCommand(command);
+  for(let attempt=0;attempt<3;attempt++){
+    const snapshot=store.read(uid);let record=snapshot.value;
+    if(!record){
+      if(command.action!=='init')fail('failed-precondition','請重新載入遊戲。');
+      record=initializeRecord(store.legacy(uid),env.now);
+    }else if(record.schema!==2)fail('data-loss','存檔版本不相容。');
+    const planned=planAction(record,command,env);
+    if(snapshot.value&&planned.duplicate)return planned.record.public;
+    if(store.compareAndSet(uid,snapshot.etag,planned.record))return planned.record.public;
+  }
+  fail('conflict','同一帳號有其他操作，請重試原操作。');
+}
+
+const DATABASE_URL='https://golden-5pk-vincenttuan-default-rtdb.asia-southeast1.firebasedatabase.app';
+const FIREBASE_API_KEY='AIzaSyAkAjElxz3xvDRbOy4zvBliHIwkm_dm3uc';
+const PROJECT_ID='golden-5pk-vincenttuan';
+let drawSecret;
+function jsonResponse(value){return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);}
+function databaseRequest(path,method='get',value,etag){
+  const headers={Authorization:'Bearer '+ScriptApp.getOAuthToken(),'X-Firebase-ETag':'true'};
+  if(etag!==undefined)headers['if-match']=etag;
+  const response=UrlFetchApp.fetch(DATABASE_URL+path+'.json',{method,headers,contentType:'application/json',muteHttpExceptions:true,...(value===undefined?{}:{payload:JSON.stringify(value)})});
+  const code=response.getResponseCode();
+  if(code===412)return {conflict:true};
+  if(code!==200)throw new GameError('unavailable','雲端暫時忙碌，請重試同一操作。');
+  const h=response.getAllHeaders(),key=Object.keys(h).find(k=>k.toLowerCase()==='etag');
+  return {value:JSON.parse(response.getContentText()),etag:key?h[key]:undefined};
+}
+function verifyPlayer(idToken){
+  if(typeof idToken!=='string'||idToken.length>10000||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(idToken))throw new GameError('unauthenticated','請重新登入 Google。');
+  const response=UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+FIREBASE_API_KEY,{method:'post',contentType:'application/json',payload:JSON.stringify({idToken}),muteHttpExceptions:true});
+  if(response.getResponseCode()!==200)throw new GameError('unauthenticated','Google 登入已失效，請重新登入。');
+  const user=JSON.parse(response.getContentText()).users?.[0];
+  if(!user||user.disabled||!user.emailVerified||!user.providerUserInfo?.some(p=>p.providerId==='google.com')||!/^[A-Za-z0-9_-]{1,128}$/.test(user.localId))throw new GameError('unauthenticated','請使用已驗證的 Google 帳號。');
+  const claims=JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(idToken.split('.')[1])).getDataAsString());
+  if(claims.aud!==PROJECT_ID||claims.iss!=='https://securetoken.google.com/'+PROJECT_ID||claims.sub!==user.localId||claims.exp*1000<=Date.now()||claims.firebase?.sign_in_provider!=='google.com')throw new GameError('unauthenticated','登入來源不正確。');
+  return user.localId;
+}
+function serverRandom(max){
+  const secret=drawSecret||(drawSecret=PropertiesService.getScriptProperties().getProperty('DRAW_SECRET'));
+  if(!secret)throw new GameError('unavailable','後端尚未初始化。');
+  const limit=Math.floor(4294967296/max)*max;let value;
+  do{const bytes=Utilities.computeHmacSha256Signature(Utilities.getUuid()+':'+Utilities.getUuid(),secret);value=bytes.slice(0,4).reduce((n,b)=>n*256+((b+256)%256),0);}while(value>=limit);
+  return value%max;
+}
+function serverDeck(){const d=Array.from({length:52},(_,i)=>i);for(let i=51;i>0;i--){const j=serverRandom(i+1);[d[i],d[j]]=[d[j],d[i]];}return d;}
+function doPost(event){
+  try{
+    const body=event?.postData?.contents||'';
+    if(body.length>12000)throw new GameError('invalid-argument','請求過大。');
+    let payload;try{payload=JSON.parse(body);}catch{throw new GameError('invalid-argument','請求格式錯誤。');}
+    if(!payload||typeof payload!=='object'||Array.isArray(payload)||Object.keys(payload).some(k=>!['idToken','command'].includes(k)))throw new GameError('invalid-argument','請求格式錯誤。');
+    const command=validateCommand(payload.command);
+    if(PropertiesService.getScriptProperties().getProperty('GAME_ENABLED')!=='true')throw new GameError('maintenance','安全升級中，請稍後再試。');
+    const uid=verifyPlayer(payload.idToken);
+    const store={read:id=>databaseRequest('/accounts/'+id),legacy:id=>databaseRequest('/players/'+id).value,
+      compareAndSet:(id,etag,value)=>{if(!etag)throw new GameError('unavailable','無法確認存檔版本。');return !databaseRequest('/accounts/'+id,'put',value,etag).conflict;}};
+    let deck,card;
+    const env={now:Date.now(),deck:()=>deck||(deck=serverDeck()),card:()=>{if(card===undefined){const pool=Array.from({length:52},(_,i)=>i).filter(c=>c%13+2!==7);card=pool[serverRandom(pool.length)];}return card;}};
+    return jsonResponse({ok:true,state:applyCommand(store,uid,command,env)});
+  }catch(error){return jsonResponse({ok:false,error:{code:error instanceof GameError?error.code:'unavailable',message:error instanceof GameError?error.message:'連線暫時異常，請重試原操作。'}});}
+}
+function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2});}
+function setupBackend(){
+  const p=PropertiesService.getScriptProperties();
+  if(!p.getProperty('DRAW_SECRET'))p.setProperty('DRAW_SECRET',Utilities.getUuid()+Utilities.getUuid());
+  databaseRequest('/serviceStatus');console.log('後端初始化完成。');
+}
+function enableBackend(){
+  setupBackend();PropertiesService.getScriptProperties().setProperty('GAME_ENABLED','true');
+  databaseRequest('/serviceStatus','put',{gameEnabled:true,version:2,apiUrl:ScriptApp.getService().getUrl()});
+  console.log('安全遊戲已啟用。');
+}
+function verifyBackendRuntime(){
+  setupBackend();
+  const path='/backendChecks/'+Utilities.getUuid(),now=Date.now();
+  const snapshot=databaseRequest(path);
+  const record=initializeRecord(null,now),requestId='r-'+Utilities.getUuid();
+  const command={action:'deal',payload:{},revision:0,requestId};
+  const next=planAction(record,command,{now,deck:serverDeck,card:()=>0}).record;
+  if(!snapshot.etag||databaseRequest(path,'put',next,snapshot.etag).conflict)throw new Error('Initial CAS failed');
+  if(!databaseRequest(path,'put',record,snapshot.etag).conflict)throw new Error('Stale CAS was accepted');
+  const stored=databaseRequest(path).value;
+  if(stored.game.credits!==990||stored.public.deck!==undefined||!planAction(stored,command,{now}).duplicate)throw new Error('Stored record mismatch');
+  console.log(JSON.stringify({verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true}));
+}

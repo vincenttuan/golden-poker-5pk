@@ -2,13 +2,13 @@ import {PAYTABLE,freshState,toggleHold,taiwanDate} from './engine.js';
 import {ArcadeSound} from './sound.js';
 import {cardMarkup} from './cards.js';
 
-const $=id=>document.getElementById(id);const number=n=>n.toLocaleString('en-US');
+const $=id=>document.getElementById(id);const renderedHTML=new Map();const html=(id,value)=>{if(renderedHTML.get(id)!==value){$(id).innerHTML=value;renderedHTML.set(id,value);}};const number=n=>n.toLocaleString('en-US');
 const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let preferences={};try{preferences=JSON.parse(localStorage.getItem('5pk-preferences')||'{}');}catch{}
 sound.enabled=preferences.sound!==false;sound.volume=typeof preferences.volume==='number'?Math.max(0,Math.min(1,preferences.volume)):.32;
 if(preferences.crt===false)$('screen').classList.remove('crt');
-const account=document.createElement('div');account.className='account-bar';account.innerHTML='<span class="account-name" id="accountName">正在連接遊戲…</span><div class="account-buttons"><button id="dailyButton" disabled>每日領取 ＋200</button><button id="loginButton" disabled>Google 登入</button><button id="logoutButton" hidden>登出</button></div>';
+const account=document.createElement('div');account.className='account-bar';account.innerHTML='<span class="account-name" id="accountName">正在連接遊戲…</span><div class="account-buttons"><button id="retryButton" hidden>確認上次操作</button><button id="dailyButton" disabled>每日領取 ＋200</button><button id="loginButton" disabled>Google 登入</button><button id="logoutButton" hidden>登出</button></div>';
 document.querySelector('.marquee').after(account);
 $('coinButton').remove();document.querySelector('.cabinet-footer>span:first-child').innerHTML='<i></i> 每局 10 分・虛擬積分';
 document.querySelector('.screen-top>span:last-child').innerHTML='每局 <b>10 分</b>';
@@ -23,6 +23,8 @@ function message(){
   if(notification)return notification;
   if(!user)return ['Google 登入・開始遊戲','首次 1,000 分・每日可領 200 分'];
   if(!service)return ['正在讀取你的牌局','請稍候'];
+  if(service.enabled===false)return ['遊戲維護中','請稍後再試，積分與進度會保留'];
+  if(service.pending&&!busy)return ['正在確認上次操作','請按「確認上次操作」，不會重複扣分'];
   if(!connected)return ['連線中斷・請稍候','恢復連線後可繼續原牌局'];
   if(busy)return ['請稍候…','正在開牌與儲存進度'];
   if(state.phase==='holding')return ['請選擇要保留的牌','點牌面或保牌鈕，再按「換牌」'];
@@ -34,22 +36,23 @@ function message(){
   return ['歡迎光臨・請按開始發牌','每局 10 分・J 以上一對起獎'];
 }
 function render(){
-  const live=Boolean(user&&service&&connected&&!busy);const hold=live&&state.phase==='holding';
+  const live=Boolean(user&&service&&service.enabled!==false&&!service.pending&&connected&&!busy);const hold=live&&state.phase==='holding';
   $('credits').textContent=user?number(state.credits):'—';$('bet').textContent='10';$('win').textContent=busy?'…':number(state.win);
-  for(const [key,rows]of [['payoutLeft',PAYTABLE.slice(0,5)],['payoutRight',PAYTABLE.slice(5)]]){$(key).innerHTML=rows.map(p=>`<div class="payout-row ${!busy&&state.result?.id===p.id?'active':''}"><span>${p.name}</span><strong>${number(p.multiplier)}<small>×</small></strong></div>`).join('');}
+  for(const [key,rows]of [['payoutLeft',PAYTABLE.slice(0,5)],['payoutRight',PAYTABLE.slice(5)]]){html(key,rows.map(p=>`<div class="payout-row ${!busy&&state.result?.id===p.id?'active':''}"><span>${p.name}</span><strong>${number(p.multiplier)}<small>×</small></strong></div>`).join(''));}
   const [title,subtitle]=message();$('message').textContent=title;$('submessage').textContent=subtitle;
   const display=state.hand.length?state.hand:[8,9,10,11,12];
-  $('cards').innerHTML=display.map((card,i)=>`<div class="card-slot">${cardMarkup(card,{back:masked.has(i),held:state.phase==='holding'&&state.held[i],enabled:hold,index:i})}<div class="hold-indicator">${state.phase==='holding'&&state.held[i]?'HOLD':`－ ${i+1} －`}</div></div>`).join('');
-  $('holdControls').innerHTML=[1,2,3,4,5].map((n,i)=>`<button class="arcade-button hold-button ${state.phase==='holding'&&state.held[i]?'is-held':''}" data-hold="${i}" ${hold?'':'disabled'} aria-pressed="${state.phase==='holding'&&state.held[i]}"><small>HOLD ${n}</small><strong>保${['一','二','三','四','五'][i]}</strong></button>`).join('');
+  html('cards',display.map((card,i)=>`<div class="card-slot">${cardMarkup(card,{back:masked.has(i),held:state.phase==='holding'&&state.held[i],enabled:hold,index:i})}<div class="hold-indicator">${state.phase==='holding'&&state.held[i]?'HOLD':`－ ${i+1} －`}</div></div>`).join(''));
+  html('holdControls',[1,2,3,4,5].map((n,i)=>`<button class="arcade-button hold-button ${state.phase==='holding'&&state.held[i]?'is-held':''}" data-hold="${i}" ${hold?'':'disabled'} aria-pressed="${state.phase==='holding'&&state.held[i]}"><small>HOLD ${n}</small><strong>保${['一','二','三','四','五'][i]}</strong></button>`).join(''));
   const doubling=state.phase==='guess'||state.doubleCard!==null;
   $('cards').hidden=doubling;$('doublePanel').hidden=!doubling;
-  $('doubleCard').innerHTML=cardMarkup(state.doubleCard??0,{back:state.doubleCard===null||busy});$('doubleStake').textContent=busy?'…':number(state.win);
+  html('doubleCard',cardMarkup(state.doubleCard??0,{back:state.doubleCard===null||busy}));$('doubleStake').textContent=busy?'…':number(state.win);
   $('startButton').disabled=!live||!['ready','holding'].includes(state.phase)||(state.phase==='ready'&&state.credits<10);
   $('startButton').querySelector('strong').textContent=state.phase==='holding'?'換 牌':'開 始';
   $('collectButton').disabled=!live||!['win','guess'].includes(state.phase);
   $('doubleButton').disabled=!live||state.phase!=='win'||state.doubles>=5;
   $('smallButton').disabled=$('bigButton').disabled=!live||state.phase!=='guess';
   const claimed=state.lastDaily===taiwanDate();$('dailyButton').disabled=!live||state.phase!=='ready'||claimed;$('dailyButton').textContent=claimed?'今日已領 ＋200':'每日領取 ＋200';
+  $('retryButton').hidden=!service?.pending||busy;$('retryButton').disabled=!connected;
   $('logoutButton').hidden=!user;$('logoutButton').disabled=busy;$('loginButton').hidden=Boolean(user);
   $('roundInfo').textContent=`局數 ${String(state.rounds).padStart(4,'0')}`;
   $('bottomHint').textContent=innerWidth<600?'點擊牌面保留・換牌一次':'按 1–5 保牌・空白鍵開始';
@@ -61,16 +64,20 @@ function errorMessage(error){const code=error?.code||'';if(code.includes('popup-
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,reduced?0:ms));
 async function execute(action,payload={}){
   if(busy||!service||!connected)return;
-  const old=state;const token=++animationId;busy=true;notification=null;render();
+  if(service.pending){action=service.pending.action;payload=service.pending.payload;}
+  const old=state;const token=++animationId;busy=true;notification=null;
+  if(action==='deal')masked=new Set([0,1,2,3,4]);
+  if(action==='draw')masked=new Set(payload.held.map((h,i)=>h?-1:i).filter(i=>i>=0));
+  $('screen').classList.add('is-processing');render();
   void sound.unlock();sound.play('button');
   try{
     const next=await service.execute(action,payload,state.revision);if(token!==animationId)return;
     state=next;
     if(action==='deal'||action==='draw'){
       const indexes=action==='deal'?[0,1,2,3,4]:payload.held.map((h,i)=>!h?i:-1).filter(i=>i>=0);masked=new Set(indexes);render();
-      for(const i of indexes){await wait(145);if(token!==animationId)return;masked.delete(i);sound.play('card');render();}
-      await wait(100);
-    }else if(action==='guess'){render();sound.play('double');await wait(500);}
+      for(const i of indexes){await wait(90);if(token!==animationId)return;masked.delete(i);sound.play('card');render();}
+      await wait(50);
+    }else if(action==='guess'){render();sound.play('double');await wait(280);}
     if(token!==animationId)return;
     busy=false;masked.clear();
     if(action==='draw'||action==='guess'){
@@ -82,12 +89,13 @@ async function execute(action,payload={}){
     if(action==='double')sound.play('double');
     render();
   }catch(error){if(token!==animationId)return;busy=false;masked.clear();notify('操作未完成',errorMessage(error));}
-  finally{if(token===animationId&&pendingState){if(pendingState.revision>state.revision)state=pendingState;pendingState=null;render();}}
+  finally{$('screen').classList.remove('is-processing');if(token===animationId&&pendingState){if(pendingState.revision>state.revision)state=pendingState;pendingState=null;render();}}
 }
 function hold(i){if(busy||!user||!service||!connected||state.phase!=='holding')return;state=toggleHold(state,i);notification=null;void sound.unlock();sound.play(state.held[i]?'hold':'release');render();}
 function start(){if($('startButton').disabled)return;execute(state.phase==='holding'?'draw':'deal',state.phase==='holding'?{held:[...state.held]}:{});}
 $('cards').addEventListener('click',e=>{const b=e.target.closest('[data-card]');if(b)hold(Number(b.dataset.card));});
 $('holdControls').addEventListener('click',e=>{const b=e.target.closest('[data-hold]');if(b)hold(Number(b.dataset.hold));});
+$('retryButton').onclick=()=>execute('retry');
 $('startButton').onclick=start;$('collectButton').onclick=()=>execute('collect');$('doubleButton').onclick=()=>execute('double');$('smallButton').onclick=()=>execute('guess',{choice:'small'});$('bigButton').onclick=()=>execute('guess',{choice:'big'});$('dailyButton').onclick=()=>execute('daily');
 $('soundButton').onclick=async()=>{sound.enabled=!sound.enabled;await sound.unlock();sound.play('button');savePreferences();renderSound();};
 $('crtButton').onclick=()=>{$('screen').classList.toggle('crt');savePreferences();renderSound();};
@@ -106,7 +114,7 @@ async function boot(){
   const {initializeApp}=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js');
   const authAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js');
   const databaseAPI=await import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js');
-  const {firebaseConfig}=await import('./firebase-config.js');const {FirebaseGameService}=await import('./game-service.js');
+  const {firebaseConfig}=await import('./firebase-config.js');const {ScriptGameService}=await import('./secure-service.js');
   const app=initializeApp(firebaseConfig),auth=authAPI.getAuth(app),db=databaseAPI.getDatabase(app);auth.languageCode='zh-TW';
   databaseAPI.onValue(databaseAPI.ref(db,'.info/connected'),snapshot=>{connected=snapshot.val()===true;render();});
   $('loginButton').disabled=false;$('accountName').textContent='登入，接續你的遊戲';
@@ -119,13 +127,20 @@ async function boot(){
   };
   $('logoutButton').onclick=async()=>{if(busy)return;await authAPI.signOut(auth);};
   authAPI.onAuthStateChanged(auth,async nextUser=>{
-    const token=++animationId;unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();busy=false;masked.clear();pendingState=null;notification=null;render();
+    const token=++animationId;service?.dispose?.();unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();busy=false;masked.clear();pendingState=null;notification=null;render();
     if(!user){$('accountName').textContent='登入，接續你的遊戲';return;}
-    const currentService=new FirebaseGameService(databaseAPI,db,user.uid);
+    const currentService=new ScriptGameService(databaseAPI,db,user);
     try{
-      const saved=await currentService.load();if(token!==animationId)return;state=saved;service=currentService;render();
-      unsubscribe=service.subscribe(newState=>{if(busy){pendingState=newState;return;}if(newState.revision>state.revision){state=newState;notification=null;render();}},error=>notify('讀取存檔失敗',errorMessage(error)));
-    }catch(error){if(token===animationId)notify('無法載入遊戲',errorMessage(error));}
+      const saved=await currentService.load();if(token!==animationId){currentService.dispose();return;}state=saved;service=currentService;render();
+      unsubscribe=service.subscribe(newState=>{if(busy){pendingState=newState;return;}if(newState.revision>state.revision){state=newState;notification=null;}render();},error=>notify('讀取存檔失敗',errorMessage(error)));
+    }catch(error){
+      if(token!==animationId){currentService.dispose();return;}
+      // Initialization may have committed despite a lost HTTP response. Keep the
+      // subscription and original pending ID so the recovery button works here too.
+      service=currentService;state=currentService.latest||{...freshState(),revision:0};
+      unsubscribe=service.subscribe(newState=>{if(busy){pendingState=newState;return;}if(newState.revision>=state.revision){state=newState;notification=null;}render();});
+      notify('無法載入遊戲',errorMessage(error)+' 可確認上次操作或重新整理。');
+    }
   });
 }
 boot().catch(error=>{$('accountName').textContent='連線未完成';notify('遊戲連線失敗',`${errorMessage(error)} 請重新整理。`);});

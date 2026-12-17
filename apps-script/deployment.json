@@ -1,0 +1,15 @@
+{
+  "version":2,
+  "scriptId":"1rm3loaGBJKDotJXaUGO0_E4xrn0kE4KZ9odQPsI7pJPqMp9EtOGYwxRy",
+  "projectId":"golden-5pk-vincenttuan",
+  "status":"awaiting-owner-oauth-approval",
+  "enabled":false,
+  "unitTestsPassed":40,
+  "rulesAssertionsPassed":88,
+  "localUIVerified":["deal deducts 10","hold feedback immediate","draw preserves held card","console has no errors"],
+  "runtimeVerified":false,
+  "httpVerified":false,
+  "rulesDeployed":false,
+  "pagesDeployed":false,
+  "googlePlayerFlowVerified":false
+}
