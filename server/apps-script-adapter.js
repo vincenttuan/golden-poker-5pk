@@ -26,14 +26,42 @@ function verifyPlayer(idToken){
   if(claims.aud!==PROJECT_ID||claims.iss!=='https://securetoken.google.com/'+PROJECT_ID||claims.sub!==user.localId||claims.exp*1000<=Date.now()||claims.firebase?.sign_in_provider!=='google.com')throw new GameError('unauthenticated','登入來源不正確。');
   return {uid:user.localId,displayName:user.displayName,photoURL:user.photoUrl};
 }
-function serverRandom(max){
+function serverRandomSource(){
   const secret=drawSecret||(drawSecret=PropertiesService.getScriptProperties().getProperty('DRAW_SECRET'));
   if(!secret)throw new GameError('unavailable','後端尚未初始化。');
-  const limit=Math.floor(4294967296/max)*max;let value;
-  do{const bytes=Utilities.computeHmacSha256Signature(Utilities.getUuid()+':'+Utilities.getUuid(),secret);value=bytes.slice(0,4).reduce((n,b)=>n*256+((b+256)%256),0);}while(value>=limit);
-  return value%max;
+  // A fresh, private HMAC stream per operation. Consume all eight uint32 words
+  // in each digest; rejection sampling preserves an unbiased Fisher-Yates draw.
+  const seed=Utilities.getUuid()+':'+Utilities.getUuid();let counter=0,words=[];
+  return max=>{
+    if(!Number.isInteger(max)||max<1||max>4294967296)throw new Error('Invalid random range');
+    const limit=Math.floor(4294967296/max)*max;let value;
+    do{
+      if(!words.length){const bytes=Utilities.computeHmacSha256Signature(seed+':'+counter++,secret);for(let offset=0;offset<32;offset+=4)words.push(bytes.slice(offset,offset+4).reduce((n,b)=>n*256+((b+256)%256),0));}
+      value=words.pop();
+    }while(value>=limit);
+    return value%max;
+  };
 }
-function serverDeck(){const d=Array.from({length:52},(_,i)=>i);for(let i=51;i>0;i--){const j=serverRandom(i+1);[d[i],d[j]]=[d[j],d[i]];}return d;}
+function serverRandom(max){return serverRandomSource()(max);}
+function serverDeck(){const random=serverRandomSource(),d=Array.from({length:52},(_,i)=>i);for(let i=51;i>0;i--){const j=random(i+1);[d[i],d[j]]=[d[j],d[i]];}return d;}
+function projectionStore(path){
+  // Cache only derived projections plus their exact ETags. Never cache auth,
+  // authoritative accounts, receipts, private hands/decks or a successful debit.
+  let cache;try{cache=typeof CacheService==='undefined'?null:CacheService.getScriptCache();}catch{}
+  const key=id=>'projection-v1:'+path+'/'+id;
+  const drop=id=>{try{cache?.remove(key(id));}catch{}};
+  const remember=(id,snapshot)=>{try{if(!snapshot.etag)return;const text=JSON.stringify(snapshot);if(text.length<=90000)cache?.put(key(id),text,60);}catch{}};
+  return {
+    read:id=>{try{const saved=JSON.parse(cache?.get(key(id))||'null');if(saved&&typeof saved.etag==='string'&&saved.etag&&saved.value&&typeof saved.value==='object')return saved;}catch{}
+      const snapshot=databaseRequest(path+'/'+id);remember(id,snapshot);return snapshot;},
+    compareAndSet:(id,etag,value)=>{
+      if(!etag)throw new GameError('unavailable','無法確認投影版本。');
+      try{const result=databaseRequest(path+'/'+id,'put',value,etag);if(result.conflict){drop(id);return false;}
+        drop(id);remember(id,{value:result.value,etag:result.etag});return true;
+      }catch(error){drop(id);throw error;}
+    }
+  };
+}
 function doPost(event){
   try{
     const body=event?.postData?.contents||'';
@@ -50,15 +78,14 @@ function doPost(event){
     const state=applyCommand(store,uid,command,env);
     // The private account commits first, so realtime game acknowledgement does
     // not wait for the ranking projection. A projection failure never rolls back a hand.
-    try{publishLeaderboard({read:id=>databaseRequest('/leaderboard/'+id),compareAndSet:(id,etag,value)=>!databaseRequest('/leaderboard/'+id,'put',value,etag).conflict},player,state);}catch(e){console.warn('Ranking projection deferred; next action or login repairs it.');}
+    try{publishLeaderboard(projectionStore('/leaderboard'),player,state);}catch(e){console.warn('Ranking projection deferred; next action or login repairs it.');}
     try{publishMonitor(monitorStores(),player,committed);}catch(e){console.warn('Monitor projection deferred; canonical audit is retained for repair.');}
     return jsonResponse({ok:true,state});
   }catch(error){return jsonResponse({ok:false,error:{code:error instanceof GameError?error.code:'unavailable',message:error instanceof GameError?error.message:'連線暫時異常，請重試原操作。'}});}
 }
 function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2});}
 function monitorStores(){
-  const store=path=>({read:id=>databaseRequest(path+'/'+id),compareAndSet:(id,etag,value)=>!databaseRequest(path+'/'+id,'put',value,etag).conflict});
-  return {players:store('/monitorPlayers'),audit:store('/auditEvents')};
+  return {players:projectionStore('/monitorPlayers'),audit:projectionStore('/auditEvents')};
 }
 // Editor-only maintenance entry; never exposed through doPost's action allow-list.
 // The one-time key enumeration avoids downloading everyone's private account.
