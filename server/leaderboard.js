@@ -1,4 +1,5 @@
 import {leaderboardEntry} from '../dist/leaderboard.js';
+import {sameProjection} from './projection-equality.js';
 // Per-player CAS prevents a delayed older hand from replacing a newer score.
 // Only a projection is written here; account balance remains authoritative.
 export function publishLeaderboard(store,user,state){
@@ -7,7 +8,7 @@ export function publishLeaderboard(store,user,state){
   for(let attempt=0;attempt<3;attempt++){
     const snapshot=store.read(user.uid),old=snapshot.value;
     if(old&&old.revision>entry.revision)return false;
-    if(old&&JSON.stringify(old)===JSON.stringify(entry))return true;
+    if(old&&sameProjection(old,entry))return true;
     if(!snapshot.etag)throw new Error('Ranking ETag unavailable');
     if(store.compareAndSet(user.uid,snapshot.etag,entry))return true;
   }

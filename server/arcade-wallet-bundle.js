@@ -126,6 +126,18 @@ function setupLeaderboard({document,onVisibility=()=>{}}){
   };
 }
 
+// Compare RTDB values structurally: null/empty nodes disappear, object order
+// carries no meaning, and array children may be returned as numeric keys.
+function sameProjection(a,b){
+  const normalize=value=>{
+    if(value===null||value===undefined)return null;
+    if(typeof value!=='object')return value;
+    const entries=Object.keys(value).sort().map(k=>[k,normalize(value[k])]).filter(([,v])=>v!==null);
+    return entries.length?Object.fromEntries(entries):null;
+  };
+  return JSON.stringify(normalize(a))===JSON.stringify(normalize(b));
+}
+
 
 const MONITOR_HISTORY_LIMIT=32;
 const monitorSource=record=>record.migration?.unverified?'legacy-unverified':'server-authoritative';
@@ -203,7 +215,7 @@ function publishMonitorValue(store,uid,value,revisionField){
   for(let attempt=0;attempt<3;attempt++){
     const snapshot=store.read(uid),old=snapshot.value;
     if(old&&old[revisionField]>value[revisionField])return false;
-    if(old&&JSON.stringify(old)===JSON.stringify(value))return true;
+    if(old&&sameProjection(old,value))return true;
     if(!snapshot.etag)throw new Error('Monitor ETag unavailable');
     if(store.compareAndSet(uid,snapshot.etag,value))return true;
   }

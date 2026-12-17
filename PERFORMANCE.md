@@ -92,3 +92,77 @@ and 52 unique cards. No random stream state is shared across hands or cached.
 cache loss, malformed cache, lost write replies, duplicate authentication and
 unbiased range rejection. Actual Apps Script latency, cold starts, CacheService
 cost and multiplayer behavior remain unmeasured for this draft.
+
+## Quota reduction candidate, 2026-12-18 (not deployed)
+
+145 local tests pass (`node --test tests/*.test.mjs`). The quota tests model RTDB
+null/empty-node removal and object-key sorting; projection equality compares
+structure, not raw JSON text. Projection caches allow only the three derived
+paths, carry a 60-second expiry and a conservative 30,000 UTF-16-unit limit.
+After 412, that store always reads the network even if another invocation
+repopulates the shared cache with an old ETag. Account data is never cached.
+
+Exact attempted URL Fetch counts (failed requests count too):
+
+| Operation | Warm projection cache | Cold/no cache |
+| --- | ---: | ---: |
+| Deal / draw / collect, each | 6 | 9 |
+| Already committed duplicate, projections current | 2 | 5 |
+| Existing unchanged init, projections current | 2 | 5 |
+| Lost account PUT reply | 3 | 3 |
+| Retry that committed operation, repairing projections | 5 | 8 |
+| Three account CAS conflicts, then stop | 7 | 7 |
+| Known daily cooldown | 0 | 0 |
+| Invalid/expired/wrong-project JWT claims | 0 | 0 |
+
+Each valid command normally reads Properties twice: GAME_ENABLED and the daily
+breaker timestamp. Shuffle/guess additionally reads DRAW_SECRET once per fresh
+execution; it is only memoized in that execution. A confirmed daily exhaustion
+adds one Properties write. Requests rejected during cooldown do not rewrite or
+extend the timestamp. Normal warm action uses three Cache gets, three puts and
+three removes. Cache failure falls back to nine URL Fetch attempts, three Cache
+gets, six attempted puts and three removes; money safety is unchanged.
+
+Only Google's exact English daily messages and the observed Traditional Chinese
+`單日叫用下列服務的次數過多：urlfetch。` open the breaker. Short-time throttles,
+HTTP 429, other-service quotas and transport failures never propagate owner-wide
+daily exhaustion. A valid-looking token still requires Google identity lookup;
+untrusted JWT claims are used only for early rejection, never authorization.
+
+The five-minute pause is an earliest retry time, not Google's reset time. Each
+backend stores its own observed breaker; the three sites share advisory browser
+backoff through the unchanged arcade-quota module. No automatic POST occurs at
+expiry. Already-running concurrent requests can each encounter the quota once;
+there is no claim of a global server-side owner lock. If Properties writes fail,
+the current invocation still stops and returns the typed signal, but subsequent
+devices may attempt again. Browser storage failure likewise limits sharing to
+that guard's memory. No per-game 18,000-call budget is treated as shared capacity.
+
+If canonical state commits before a projection hits quota, the response remains
+`ok:true,state` with a separate `quota` notice. Ambiguous failures preserve the
+original command ID, and realtime receipts may settle it during cooldown.
+
+Frontend changes can be cherry-picked independently onto v2.5.1: first observed
+or unchanged profile loads make zero Apps Script POSTs. A changed profile or
+explicit repair can sync, with failed attempts held for five minutes; ordinary
+game commands still publish server-verified identity. New-account initialization
+remains necessary. No account balance, token or permission is cached by this logic.
+
+Before backend release: run `verifyQuotaPureRuntime()` in the editor. It uses
+only synthetic in-memory records and HMAC/UUID operations; local VM counters
+prove zero URL Fetch, Properties and Cache calls. It covers normalization,
+typed quota classification, HMAC ranges and a synthetic debit/replay. It is not
+a cloud quota-availability test. Do not run the old broad verifyBackendRuntime.
+
+After the coordinator confirms availability, the minimal proposed isolated
+database verification is five URL Fetch calls under a unique backendChecks path:
+GET ETag, conditional PUT synthetic data, stale-ETag PUT (must be 412), GET verify
+normalized data and current ETag, conditional PUT null for cleanup. Stop on the
+first failure; a cleanup failure must be reported rather than retried in a loop.
+This establishes owner database access/CAS/serialization only, not authenticated
+gameplay timing or load capacity. Production deployment and an authenticated
+endpoint check remain separate coordinated gates. No live requests, real player
+actions, rule changes, new scopes, triggers or transfer enablement were made here.
+
+Quota reference requested by the user:
+https://developers.google.com/apps-script/guides/services/quotas?hl=zh-tw
