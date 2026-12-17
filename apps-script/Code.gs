@@ -257,7 +257,7 @@ function ensureMonitor(record,now,initial=null){
   }
   return {...record,monitor:{schemaVersion:1,auditSince:now,lastAction:initial?(source==='legacy-unverified'?'legacy-migration':'initial-grant'):'monitor-baseline',
     latestResult:null,riskFlags:source==='legacy-unverified'?['legacy-unverified']:[],
-    sources:{baseline:credits,spent:0,collected:0,daily:0,gameNet:0,unexplained:0,legacy:source==='legacy-unverified'?credits:0},audit}};
+    sources:{baseline:credits,spent:0,collected:0,daily:0,transferIn:0,transferOut:0,gameNet:0,unexplained:0,legacy:source==='legacy-unverified'?credits:0},audit}};
 }
 function auditAction(before,after,command,now){
   const previous=before.monitor,old=before.game,next=after.game,revision=after.revision,source=monitorSource(after);
@@ -268,13 +268,15 @@ function auditAction(before,after,command,now){
     beforeWin:old.win,afterWin:next.win,bet:next.bet,phaseBefore:old.phase,phaseAfter:next.phase,
     resultId:next.result?.id||'',resultName:next.result?.name||'',source};
   const events={...previous.audit.events,['slot'+(revision%MONITOR_HISTORY_LIMIT)]:event};
-  let sources=previous.sources?{...previous.sources}:null;
+  let sources=previous.sources?{...previous.sources,transferIn:previous.sources.transferIn??0,transferOut:previous.sources.transferOut??0}:null;
   if(sources){
     if(command.action==='deal')sources.spent+=old.credits-next.credits;
     if(command.action==='collect')sources.collected+=next.credits-old.credits;
     if(command.action==='daily')sources.daily+=next.credits-old.credits;
+    if(command.action==='transfer-in')sources.transferIn+=next.credits-old.credits;
+    if(command.action==='transfer-out')sources.transferOut+=old.credits-next.credits;
     sources.gameNet=sources.collected-sources.spent;
-    sources.unexplained=next.credits-(sources.baseline-sources.spent+sources.collected+sources.daily);
+    sources.unexplained=next.credits-(sources.baseline-sources.spent+sources.collected+sources.daily+sources.transferIn-sources.transferOut);
     if(!Object.values(sources).every(Number.isSafeInteger)){sources=null;flags.add('counter-overflow');}
     else if(sources.unexplained!==0)flags.add('unexplained-balance');
   }
@@ -292,9 +294,9 @@ function monitorProjection(record,user){
     latestResult:m.latestResult?{id:m.latestResult.id,name:m.latestResult.name,multiplier:m.latestResult.multiplier,at:m.latestResult.at,round:m.latestResult.round}:null,
     riskFlags:[...flags],auditSince:m.auditSince,auditThroughRevision:m.audit.headRevision};
   if(m.sources){
-    const {baseline,spent,collected,daily,gameNet,legacy}=m.sources;
-    const unexplained=s.credits-(baseline-spent+collected+daily);
-    if([baseline,spent,collected,daily,gameNet,legacy,unexplained].every(Number.isSafeInteger))entry.sources={baseline,spent,collected,daily,gameNet,unexplained,legacy};
+    const {baseline,spent,collected,daily,gameNet,legacy,transferIn=0,transferOut=0}=m.sources;
+    const unexplained=s.credits-(baseline-spent+collected+daily+transferIn-transferOut);
+    if([baseline,spent,collected,daily,gameNet,legacy,transferIn,transferOut,unexplained].every(Number.isSafeInteger))entry.sources={baseline,spent,collected,daily,transferIn,transferOut,gameNet,unexplained,legacy};
     else entry.riskFlags=[...new Set([...entry.riskFlags,'counter-overflow'])];
   }
   if(entry.sources?.unexplained)entry.riskFlags=[...new Set([...entry.riskFlags,'unexplained-balance'])];
@@ -468,6 +470,30 @@ function verifyBackendRuntime(){
   if(databaseRequest(rankPath).value.credits!==330)throw new Error('Ranking stale protection failed');
   console.log(JSON.stringify({initialCredits:record.game.credits,dailyReward:daily.game.credits-record.game.credits,rankingVerified:true,verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,threeThreesWin:threes.win,multipliers}));
   verifyMonitorRuntime();
+  verifyTransferAccountingRuntime();
+}
+function verifyTransferAccountingRuntime(){
+  // In-memory fixtures only; never reads or changes a real player's balance.
+  const now=Date.now();let r=ensureMonitor(initializeRecord(null,now),now);
+  for(const [action,delta] of [['transfer-in',200],['transfer-out',50]]){
+    const n={...r,revision:r.revision+1,updatedAt:now,game:{...r.game,credits:r.game.credits+delta}};
+    if(action==='transfer-out')n.game.credits=r.game.credits-delta;
+    n.monitor=auditAction(r,n,{action,requestId:'runtime-transfer'},now);n.public=publicState(n);r=n;
+  }
+  r=planAction(r,{action:'daily',payload:{},revision:r.revision,requestId:'r-'+Utilities.getUuid()},{now:now+1000}).record;
+  const s=monitorProjection(r,{uid:'runtime-check',displayName:'Runtime check'}).sources;
+  if(r.game.credits!==800||s.transferIn!==200||s.transferOut!==50||s.daily!==150||s.gameNet!==0||s.unexplained!==0)throw new Error('Transfer accounting compatibility failed');
+  console.log(JSON.stringify({transferAccountingCompatible:true,realPlayersModified:false}));
+}
+function markArcadeWalletCompatible(){
+  // Editor-only: run after publishing the verified compatible deployment.
+  verifyTransferAccountingRuntime();
+  for(let attempt=0;attempt<3;attempt++){
+    const status=databaseRequest('/serviceStatus');
+    if(!status.etag)throw new Error('Service status ETag unavailable');
+    if(!databaseRequest('/serviceStatus','put',{...status.value,arcadeWalletVersion:1},status.etag).conflict){console.log('arcadeWalletVersion=1; game settings preserved');return;}
+  }
+  throw new Error('Service status update conflict');
 }
 function verifyMonitorRuntime(){
   const now=Date.now(),path='/backendChecks/'+Utilities.getUuid()+'-monitor';

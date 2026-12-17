@@ -60,6 +60,19 @@ test('counter overflow disables source totals without failing a legitimate game 
  let r=ensureMonitor(initializeRecord(null,now),now);r.monitor.sources.spent=Number.MAX_SAFE_INTEGER;
  r=next(r,'deal');assert.equal(r.game.credits,490);assert.equal(r.monitor.sources,null);assert.ok(r.monitor.riskFlags.includes('counter-overflow'));
 });
+test('game actions preserve transfer totals without treating transfers as game profit or unexplained balance',()=>{
+ let r=ensureMonitor(initializeRecord(null,now),now);
+ r.monitor.sources.transferIn=1000;r.monitor.sources.transferOut=200;r.game.credits=1300;
+ assert.equal(monitorProjection(r,user).sources.unexplained,0);
+ r=next(r,'deal');assert.equal(r.monitor.sources.transferIn,1000);assert.equal(r.monitor.sources.transferOut,200);
+ assert.equal(r.monitor.sources.gameNet,-10);assert.equal(r.monitor.sources.unexplained,0);
+ assert.ok(!r.monitor.riskFlags.includes('unexplained-balance'));
+});
+test('pre-transfer monitor records default missing transfer counters to zero without resetting baseline',()=>{
+ let r=ensureMonitor(initializeRecord(null,now),now);delete r.monitor.sources.transferIn;delete r.monitor.sources.transferOut;
+ assert.equal(monitorProjection(r,user).sources.transferIn,0);assert.equal(monitorProjection(r,user).sources.transferOut,0);
+ r=next(r,'daily');assert.equal(r.monitor.sources.baseline,500);assert.equal(r.monitor.sources.unexplained,0);
+});
 test('new init writes grant audit once, while existing init only adds missing monitoring metadata',()=>{
  const s=store(),c=command('init');s.legacy=()=>null;let committed;
  applyCommand(s,'alice',c,{now,onRecord:r=>committed=r});assert.equal(committed.monitor.audit.events.slot0.action,'initial-grant');

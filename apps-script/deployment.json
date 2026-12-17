@@ -4,7 +4,7 @@
   "projectId": "golden-5pk-vincenttuan",
   "status": "enabled-and-verified",
   "enabled": true,
-  "unitTestsPassed": 99,
+  "unitTestsPassed": 114,
   "rulesAssertionsPassed": 279,
   "localUIVerified": [
     "+10/-10 selection; 20-point deal deducts 20",
@@ -34,7 +34,7 @@
   "googlePlayerFlowVerified": true,
   "deploymentId": "AKfycbxLuEkmcAxDevH_zPYgKI8zGPwfvq-aRVWHLDCewKAnhlRjJ2xDGR6V8HxQvhJJhQM0bQ",
   "url": "https://script.google.com/macros/s/AKfycbxLuEkmcAxDevH_zPYgKI8zGPwfvq-aRVWHLDCewKAnhlRjJ2xDGR6V8HxQvhJJhQM0bQ/exec",
-  "appsScriptVersion": 9,
+  "appsScriptVersion": 10,
   "runtimeVerifiedOn": "2026-12-17",
   "verifiedOn": "2026-12-17",
   "pagesSourceCommit": "0dab38d24c8b278bde8fedcc9c7c651ad83f1d5a",
@@ -55,7 +55,7 @@
     "v2.1: pair of queens pays 20; direct big guess wins 40; collect to 1080"
   ],
   "appVersion": "2.5.0",
-  "sourceSha256": "6f59c0eb91fa05a9f1a9260630b2e1f4127c423bae25f304e45759e465264e71",
+  "sourceSha256": "aa0dcab8b70debc5b8fe460ba77fe09bf4c93b9632be7965726468164cb9d664",
   "runtimeChecks": [
     "ETag stale write rejected",
     "duplicate receipt safe",
@@ -87,6 +87,15 @@
       "transfers": false
     },
     "existingHistory": "baseline only, no fabricated prior events",
+    "deployedOn": "2026-12-17"
+  },
+  "arcadeWallet": {
+    "schemaVersion": 1,
+    "accountingCompatible": true,
+    "markerSet": true,
+    "runtimeVerified": true,
+    "realPlayersModified": false,
+    "frontendPublished": false,
     "deployedOn": "2026-12-17"
   }
 }

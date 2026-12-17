@@ -140,6 +140,30 @@ function verifyBackendRuntime(){
   if(databaseRequest(rankPath).value.credits!==330)throw new Error('Ranking stale protection failed');
   console.log(JSON.stringify({initialCredits:record.game.credits,dailyReward:daily.game.credits-record.game.credits,rankingVerified:true,verified:true,credits:stored.game.credits,hiddenDeck:true,staleWriteRejected:true,duplicateSafe:true,stakeCap:true,directGuess:true,royalWin:royal.win,threeThreesWin:threes.win,multipliers}));
   verifyMonitorRuntime();
+  verifyTransferAccountingRuntime();
+}
+function verifyTransferAccountingRuntime(){
+  // In-memory fixtures only; never reads or changes a real player's balance.
+  const now=Date.now();let r=ensureMonitor(initializeRecord(null,now),now);
+  for(const [action,delta] of [['transfer-in',200],['transfer-out',50]]){
+    const n={...r,revision:r.revision+1,updatedAt:now,game:{...r.game,credits:r.game.credits+delta}};
+    if(action==='transfer-out')n.game.credits=r.game.credits-delta;
+    n.monitor=auditAction(r,n,{action,requestId:'runtime-transfer'},now);n.public=publicState(n);r=n;
+  }
+  r=planAction(r,{action:'daily',payload:{},revision:r.revision,requestId:'r-'+Utilities.getUuid()},{now:now+1000}).record;
+  const s=monitorProjection(r,{uid:'runtime-check',displayName:'Runtime check'}).sources;
+  if(r.game.credits!==800||s.transferIn!==200||s.transferOut!==50||s.daily!==150||s.gameNet!==0||s.unexplained!==0)throw new Error('Transfer accounting compatibility failed');
+  console.log(JSON.stringify({transferAccountingCompatible:true,realPlayersModified:false}));
+}
+function markArcadeWalletCompatible(){
+  // Editor-only: run after publishing the verified compatible deployment.
+  verifyTransferAccountingRuntime();
+  for(let attempt=0;attempt<3;attempt++){
+    const status=databaseRequest('/serviceStatus');
+    if(!status.etag)throw new Error('Service status ETag unavailable');
+    if(!databaseRequest('/serviceStatus','put',{...status.value,arcadeWalletVersion:1},status.etag).conflict){console.log('arcadeWalletVersion=1; game settings preserved');return;}
+  }
+  throw new Error('Service status update conflict');
 }
 function verifyMonitorRuntime(){
   const now=Date.now(),path='/backendChecks/'+Utilities.getUuid()+'-monitor';
