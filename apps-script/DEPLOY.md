@@ -1,5 +1,16 @@
 # 安全部署與復原
 
+## 2026-12-18 額度優化發布窗口
+
+本次是既有後端更新，以下限制優先於後面的初次部署流程：
+
+- 等整合聊天通知 5PK 部署窗口，才操作正式 Apps Script；單次可用不代表每日額度已重設。
+- 先執行 `verifyQuotaPureRuntime()`（0 UrlFetch / 0 Properties / 0 Cache）。
+- 再執行一次 `verifyQuotaIsolatedCas()`（正常最多 5 UrlFetch、1 Properties 讀取），只碰獨立 backendChecks 路徑；任何錯誤即停，不補跑舊完整 runtime 或自動重試清理。失敗日誌會保留測試路徑與完成步驟，需如實回報。
+- 通過後更新原 Web App deployment 的版本與紀錄，端點、執行身分及權限不變。未完成驗收前不推送後端候選到 main。
+- 本輪不重跑 setup/enable/backfill、不改 rules/遊戲啟用設定、不新增 scope/trigger、不啟用轉帳、不操作真人牌局。需要額外雲端步驟時先與整合聊天協調呼叫預算。
+- 詳細本地呼叫計數、故障邊界及驗收限制見 `../PERFORMANCE.md`。
+
 Firebase 專案固定 `golden-5pk-vincenttuan`；Apps Script 專案為「金撲克 5PK 安全計分」，擁有者 `vincenttuan@gmail.com`。勿操作小瑪莉專案。
 
 1. `npm ci`、`npm test`、`npm run build:backend`。產出 Code.gs 必須與 server 原始碼相符。
