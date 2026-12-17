@@ -104,6 +104,21 @@ test('pure editor runtime smoke makes zero external, Properties and Cache calls'
  assert.equal(result.verified,true);assert.equal(r.calls.length,0);assert.equal(r.records.size,0);
  for(const metric of ['propertyReads','propertyWrites','cacheReads','cacheWrites','cacheRemoves'])assert.equal(r.metrics[metric],0);
 });
+test('isolated editor CAS smoke uses exactly five fetches and deletes only its synthetic fixture',()=>{
+ const r=runtime({cache:true,firebase:true});r.records.set('/accounts/untouched.json',{revision:8,value:{credits:1234}});
+ const before=JSON.stringify(r.records.get('/accounts/untouched.json'));
+ const result=vm.runInContext('verifyQuotaIsolatedCas()',r.c);
+ assert.equal(result.verified,true);assert.equal(result.cleaned,true);assert.equal(r.calls.length,5);
+ assert.deepEqual(r.calls.map(c=>c.options.method),['get','put','put','get','put']);
+ assert.ok(r.calls.every(c=>new URL(c.url).pathname===result.path+'.json'));assert.equal(r.records.get(result.path+'.json').value,null);
+ assert.equal(JSON.stringify(r.records.get('/accounts/untouched.json')),before);assert.equal(r.metrics.propertyReads,1);assert.equal(r.metrics.propertyWrites,0);
+});
+test('isolated smoke stops at each quota failure without retrying or attempting cleanup after failure',()=>{
+ for(let at=1;at<=5;at++){
+  const r=runtime({firebase:true});r.faults.fetchAt=at;r.faults.fetchMessage=dailyError;
+  assert.throws(()=>vm.runInContext('verifyQuotaIsolatedCas()',r.c),{code:'resource-exhausted'});assert.equal(r.calls.length,at);assert.equal(r.metrics.propertyWrites,1);
+ }
+});
 test('projection cache rejects expired records and private paths; oversized Unicode falls back without caching',()=>{
  const r=runtime({cache:true,firebase:true});post(r,command('init'));
  for(const key of r.cacheValues.keys()){const value=JSON.parse(r.cacheValues.get(key));value.expiresAt=1;r.cacheValues.set(key,JSON.stringify(value));}

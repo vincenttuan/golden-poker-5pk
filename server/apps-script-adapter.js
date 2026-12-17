@@ -192,6 +192,30 @@ function verifyQuotaPureRuntime(){
   const result={verified:true,syntheticOnly:true,urlFetchCalls:0,propertiesCalls:0,cacheCalls:0,realPlayersModified:false};
   console.log(JSON.stringify(result));return result;
 }
+function verifyQuotaIsolatedCas(){
+  // Editor-only, run once in the coordinator's deployment window. Stop on any
+  // failure, including cleanup; never touch player paths or retry automatically.
+  requestQuotaUntil=null;
+  const path='/backendChecks/quota-'+Utilities.getUuid();let completedSteps=0;
+  try{
+    const first=databaseRequest(path);completedSteps++;
+    if(first.value!==null||!first.etag)throw new Error('Isolated fixture path is not empty');
+    const value={schemaVersion:1,revision:1,credits:500,empty:null,flags:[],details:{}};
+    const written=databaseRequest(path,'put',value,first.etag);completedSteps++;
+    if(written.conflict)throw new Error('Isolated fixture CAS failed');
+    const stale=databaseRequest(path,'put',{...value,revision:0},first.etag);completedSteps++;
+    if(!stale.conflict)throw new Error('Isolated stale CAS was accepted');
+    const stored=databaseRequest(path);completedSteps++;
+    if(!stored.etag||!sameProjection(stored.value,value))throw new Error('Isolated normalized record mismatch');
+    const cleaned=databaseRequest(path,'put',null,stored.etag);completedSteps++;
+    if(cleaned.conflict||cleaned.value!==null)throw new Error('Isolated fixture cleanup failed');
+    const result={verified:true,urlFetchCalls:5,propertiesReads:1,path,cleaned:true,realPlayersModified:false};
+    console.log(JSON.stringify(result));return result;
+  }catch(error){
+    console.log(JSON.stringify({verified:false,path,completedSteps,automaticRetry:false,cleanupMayBeNeeded:completedSteps>=1,code:error instanceof GameError?error.code:'verification-failed'}));
+    throw error;
+  }
+}
 function verifyBackendRuntime(){
   setupBackend();
   const path='/backendChecks/'+Utilities.getUuid(),now=Date.now();

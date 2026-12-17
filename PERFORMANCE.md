@@ -95,7 +95,7 @@ cost and multiplayer behavior remain unmeasured for this draft.
 
 ## Quota reduction candidate, 2026-12-18 (not deployed)
 
-145 local tests pass (`node --test tests/*.test.mjs`). The quota tests model RTDB
+147 local tests pass (`node --test tests/*.test.mjs`). The quota tests model RTDB
 null/empty-node removal and object-key sorting; projection equality compares
 structure, not raw JSON text. Projection caches allow only the three derived
 paths, carry a 60-second expiry and a conservative 30,000 UTF-16-unit limit.
@@ -154,11 +154,14 @@ prove zero URL Fetch, Properties and Cache calls. It covers normalization,
 typed quota classification, HMAC ranges and a synthetic debit/replay. It is not
 a cloud quota-availability test. Do not run the old broad verifyBackendRuntime.
 
-After the coordinator confirms availability, the minimal proposed isolated
-database verification is five URL Fetch calls under a unique backendChecks path:
+After the coordinator confirms availability and gives the deployment window,
+`verifyQuotaIsolatedCas()` performs five URL Fetch calls under a unique backendChecks path:
 GET ETag, conditional PUT synthetic data, stale-ETag PUT (must be 412), GET verify
 normalized data and current ETag, conditional PUT null for cleanup. Stop on the
 first failure; a cleanup failure must be reported rather than retried in a loop.
+Local tests inject quota failure at each of the five steps and prove immediate
+stop with no retry or additional cleanup calls. The happy path uses one
+Properties read, no Properties writes, and no Cache calls.
 This establishes owner database access/CAS/serialization only, not authenticated
 gameplay timing or load capacity. Production deployment and an authenticated
 endpoint check remain separate coordinated gates. No live requests, real player
