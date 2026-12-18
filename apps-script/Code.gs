@@ -350,10 +350,12 @@ let requestQuotaUntil=null;
 let requestUsage=null;
 function reportRequestUsage(context){
   const unavailable={schemaVersion:1,status:'unavailable'};
-  if(!context?.googleSubject||!context.events.length)return unavailable;
+  if(!context?.events.length)return unavailable;
   try{
     if(typeof ArcadeUsage==='undefined')return unavailable;
-    const value=ArcadeUsage.recordUsage({gameId:'golden-poker-5pk',googleSubject:context.googleSubject,events:context.events});
+    const value=ArcadeUsage.recordUsage({gameId:'golden-poker-5pk',googleSubject:context.googleSubject,events:context.events,quotaExhausted:context.quotaExhausted===true});
+    // Anonymous attempts belong only to owner aggregates, never a player notice.
+    if(!context.googleSubject)return unavailable;
     if(value?.schemaVersion!==1||value.status!=='ok'||value.windowMs!==86400000||value.limit!==1000||!Number.isInteger(value.count)||value.count<0||value.count>1000||value.warning!==(value.count===1000)||value.isLowerBound!==(value.count===1000)||!Number.isSafeInteger(value.asOf))return unavailable;
     if(![value.nextExpiryAt,value.warningClearsAt].every(v=>v===null||Number.isSafeInteger(v)))return unavailable;
     const {schemaVersion,status,windowMs,limit,count,isLowerBound,warning,asOf,nextExpiryAt,warningClearsAt}=value;
@@ -380,6 +382,7 @@ function quotaFetch(url,options){
     return UrlFetchApp.fetch(url,options);
   }catch(error){
     if(!isDailyUrlFetchError(error))throw error;
+    if(requestUsage)requestUsage.quotaExhausted=true;
     requestQuotaUntil=Date.now()+DAILY_QUOTA_PAUSE_MS;
     try{PropertiesService.getScriptProperties().setProperty(DAILY_QUOTA_PROPERTY,String(requestQuotaUntil));}catch{/* The current request and browser still stop; never mask the known quota error. */}
     throw quotaFailure(requestQuotaUntil);
@@ -460,7 +463,7 @@ function projectionStore(path){
 }
 function doPost(event){
   requestQuotaUntil=null;
-  requestUsage={googleSubject:null,events:[]};let result,usage;
+  requestUsage={googleSubject:null,events:[],quotaExhausted:false};let result,usage;
   try{
     const body=event?.postData?.contents||'';
     if(body.length>12000)throw new GameError('invalid-argument','請求過大。');
@@ -552,6 +555,16 @@ function verifyUsageLibraryRuntime(runId,count){
   const usage=ArcadeUsage.recordDiagnosticUsage({gameId:'golden-poker-5pk',runId,events:[{at:Date.now(),count}]});
   if(usage?.schemaVersion!==1||usage.status!=='ok')throw new Error('Usage diagnostic unavailable; do not retry automatically');
   const result={verified:true,urlFetchCalls:0,syntheticOnly:true,playerDataModified:false,usage};
+  console.log(JSON.stringify(result));return result;
+}
+function verifyQuotaMonitorRuntime(runId,count){
+  // Editor-only, separate diagnostic namespace. No default run ID or retries.
+  if(typeof runId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(runId)||!Number.isInteger(count)||count<1||count>10000)throw new Error('Coordinated diagnostic run ID and count are required');
+  if(typeof ArcadeUsage==='undefined')throw new Error('Pinned ArcadeUsage library is not configured');
+  const summary=ArcadeUsage.recordDiagnosticQuota({runId,gameId:'golden-poker-5pk',events:[{at:Date.now(),count}]});
+  const own=summary?.games?.find(game=>game.gameId==='golden-poker-5pk');
+  if(summary?.schemaVersion!==1||!['ok','partial'].includes(summary.status)||!Number.isSafeInteger(summary.recordedTotal)||summary.recordedTotal<count||own?.status!=='ok'||own.recorded!==count)throw new Error('Quota diagnostic unavailable or run reused; do not retry automatically');
+  const result={verified:true,urlFetchCalls:0,syntheticOnly:true,playerDataModified:false,summary};
   console.log(JSON.stringify(result));return result;
 }
 function verifyQuotaPureRuntime(){

@@ -51,10 +51,32 @@ test('library failure or malformed output preserves successful score and origina
  }
  const absent=runtime({googleSubject:'synthetic-google-subject'});assert.equal(post(absent,command('init')).ok,true);assert.equal(absent.usageReports.length,0);
 });
-test('unverified or missing identity never attributes attempts to client claims or another user',()=>{
- const missing=runtime({usage:true});assert.equal(post(missing,command('init')).usage.status,'unavailable');assert.equal(missing.usageReports.length,0);
- const rejected=runtime({usage:true,googleSubject:'synthetic-google-subject'});rejected.faults.authCode=400;assert.equal(post(rejected,command('init')).error.code,'unauthenticated');assert.equal(rejected.calls.length,1);assert.equal(rejected.usageReports.length,0);
- const mismatch=runtime({usage:true,googleSubject:'synthetic-google-subject'});assert.equal(post(mismatch,command('init'),token({sub:'bob'})).error.code,'unauthenticated');assert.equal(mismatch.usageReports.length,0);
+test('unverified or missing identity reports anonymous attempts without exposing a player warning',()=>{
+ const missing=runtime({usage:true});assert.equal(post(missing,command('init')).usage.status,'unavailable');assert.equal(missing.usageReports.length,1);
+ const rejected=runtime({usage:true,googleSubject:'synthetic-google-subject'});rejected.faults.authCode=400;assert.equal(post(rejected,command('init')).error.code,'unauthenticated');assert.equal(rejected.calls.length,1);assert.equal(rejected.usageReports.length,1);
+ const mismatch=runtime({usage:true,googleSubject:'synthetic-google-subject'});assert.equal(post(mismatch,command('init'),token({sub:'bob'})).error.code,'unauthenticated');assert.equal(mismatch.usageReports.length,1);
+ for(const r of [missing,rejected,mismatch]){assert.equal(r.usageReports[0].googleSubject,null);assert.equal(r.usageReports[0].quotaExhausted,false);assert.equal(r.usageReports[0].events.reduce((n,e)=>n+e.count,0),r.calls.length);}
+});
+test('anonymous failures report daily exhaustion only on the observed fetch, never on cooldown',()=>{
+ for(const message of [dailyError,'Service invoked too many times: urlfetch.','單日叫用下列服務的次數過多：urlfetch。']){
+  const r=runtime({usage:true});r.faults.fetchAt=1;r.faults.fetchMessage=message;
+  const result=post(r,command('init'));assert.equal(result.error.reason,'google-urlfetch-daily');assert.equal(result.usage.status,'unavailable');
+  assert.equal(r.usageReports.length,1);assert.equal(r.usageReports[0].quotaExhausted,true);assert.equal(r.usageReports[0].googleSubject,null);assert.equal(r.calls.length,1);
+  assert.equal(post(r,command('init')).error.reason,'google-urlfetch-daily');assert.equal(r.usageReports.length,1);assert.equal(r.calls.length,1);
+ }
+});
+test('anonymous network, short throttle, HTTP errors and library failures preserve original errors',()=>{
+ for(const message of ['Failed to fetch','Service invoked too many times in a short time: urlfetch.','短時間內叫用下列服務的次數過多：urlfetch。']){
+  const r=runtime({usage:true});r.faults.fetchAt=1;r.faults.fetchMessage=message;r.faults.usage=true;
+  const result=post(r,command('init'));assert.equal(result.error.code,'unavailable');assert.equal(result.error.reason,undefined);assert.equal(r.usageReports.length,1);assert.equal(r.usageReports[0].quotaExhausted,false);assert.equal(r.calls.length,1);
+ }
+ for(const code of [400,429,503]){const r=runtime({usage:true});r.faults.authCode=code;post(r,command('init'));assert.equal(r.usageReports.length,1);assert.equal(r.usageReports[0].quotaExhausted,false);assert.equal(r.usageReports[0].googleSubject,null);}
+});
+test('zero-attempt invalid input never reports or accepts client quota signals',()=>{
+ const r=runtime({usage:true});assert.equal(post(r,command('init'),'bad').error.code,'unauthenticated');
+ r.c.event={postData:{contents:'{'}};assert.equal(vm.runInContext('doPost(event)',r.c).error.code,'invalid-argument');
+ r.c.event={postData:{contents:JSON.stringify({idToken:token(),command:command('init'),quotaExhausted:true})}};assert.equal(vm.runInContext('doPost(event)',r.c).error.code,'invalid-argument');
+ assert.equal(r.calls.length,0);assert.equal(r.usageReports.length,0);
 });
 test('editor usage diagnostic needs coordinated synthetic input and uses only the diagnostic library namespace',()=>{
  const r=runtime({usage:true});assert.throws(()=>vm.runInContext('verifyUsageLibraryRuntime()',r.c),/required/);assert.equal(r.diagnosticReports.length,0);
@@ -62,11 +84,22 @@ test('editor usage diagnostic needs coordinated synthetic input and uses only th
  assert.equal(r.diagnosticReports.length,1);assert.equal(r.diagnosticReports[0].runId,'usage-integration-20261218-1750-v1');assert.equal(r.diagnosticReports[0].events[0].count,300);
  assert.equal(r.usageReports.length,0);assert.equal(r.calls.length,0);assert.equal(r.records.size,0);
 });
+test('quota monitor diagnostic uses only isolated library recording, never URL fetch or live aggregates',()=>{
+ const r=runtime({usage:true}),reports=[];
+ r.c.ArcadeUsage.recordDiagnosticQuota=input=>{reports.push(input);return {schemaVersion:1,status:'partial',recordedTotal:900,games:[{gameId:'golden-poker-5pk',status:'ok',recorded:300}]};};
+ assert.throws(()=>vm.runInContext('verifyQuotaMonitorRuntime()',r.c),/required/);assert.equal(reports.length,0);
+ assert.equal(vm.runInContext("verifyQuotaMonitorRuntime('synthetic-quota-check',300).verified",r.c),true);
+ assert.equal(reports.length,1);assert.equal(reports[0].events[0].count,300);assert.equal(reports[0].gameId,'golden-poker-5pk');
+ assert.equal(r.calls.length,0);assert.equal(r.records.size,0);assert.equal(r.usageReports.length,0);assert.equal(r.metrics.propertyReads,0);
+ for(const bad of [{schemaVersion:1,status:'unavailable'},{schemaVersion:1,status:'ok',recordedTotal:1200,games:[{gameId:'golden-poker-5pk',status:'ok',recorded:600}]}]){
+  r.c.ArcadeUsage.recordDiagnosticQuota=()=>bad;assert.throws(()=>vm.runInContext("verifyQuotaMonitorRuntime('synthetic-invalid-summary',300)",r.c),/do not retry/);
+ }
+});
 test('failed fetch, CAS conflict and projection quota remain counted; blocked cooldown and editor checks do not report',()=>{
  const r=runtime({cache:true,usage:true,googleSubject:'synthetic-google-subject'});post(r,command('init'));
- r.faults.conflictPath='/accounts/alice.json';r.faults.conflicts=3;assert.equal(post(r,command('daily')).error.code,'conflict');assert.equal(r.usageReports.at(-1).events.reduce((n,e)=>n+e.count,0),7);
+ r.faults.conflictPath='/accounts/alice.json';r.faults.conflicts=3;assert.equal(post(r,command('daily')).error.code,'conflict');assert.equal(r.usageReports.at(-1).events.reduce((n,e)=>n+e.count,0),7);assert.equal(r.usageReports.at(-1).quotaExhausted,false);
  r.faults.fetchAt=r.calls.length+4;r.faults.fetchMessage=dailyError;
- const committed=post(r,command('daily'));assert.equal(committed.ok,true);assert.equal(committed.usage.status,'ok');assert.equal(committed.quota.reason,'google-urlfetch-daily');assert.equal(r.usageReports.at(-1).events.reduce((n,e)=>n+e.count,0),4);
+ const committed=post(r,command('daily'));assert.equal(committed.ok,true);assert.equal(committed.usage.status,'ok');assert.equal(committed.quota.reason,'google-urlfetch-daily');assert.equal(r.usageReports.at(-1).events.reduce((n,e)=>n+e.count,0),4);assert.equal(r.usageReports.at(-1).quotaExhausted,true);
  const reports=r.usageReports.length,calls=r.calls.length;assert.equal(post(r,command('init')).error.reason,'google-urlfetch-daily');assert.equal(r.usageReports.length,reports);assert.equal(r.calls.length,calls);
  vm.runInContext('doGet();verifyQuotaPureRuntime()',r.c);assert.equal(r.usageReports.length,reports);
 });
