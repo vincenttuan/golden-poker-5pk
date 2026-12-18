@@ -178,7 +178,7 @@ test('pure editor runtime smoke makes zero external, Properties and Cache calls'
 test('health marker identifies quota backend without testing transaction availability or consuming services',()=>{
  const r=runtime({cache:true}),result=vm.runInContext('doGet()',r.c);
  assert.equal(result.service,'golden-5pk-secure-game');assert.equal(result.version,2);assert.equal(result.quotaVersion,1);
- assert.equal(result.usageVersion,1);
+ assert.equal(result.usageVersion,1);assert.equal(result.quotaMonitorVersion,1);
  assert.equal(r.calls.length,0);assert.equal(r.metrics.propertyReads,0);assert.equal(r.metrics.cacheReads,0);
 });
 test('shared usage library is pinned without expanding OAuth scopes or changing the deployment identity',()=>{

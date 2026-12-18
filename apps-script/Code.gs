@@ -491,7 +491,7 @@ function doPost(event){
   }
   return jsonResponse({...result,usage});
 }
-function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2,quotaVersion:1,usageVersion:1});}
+function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2,quotaVersion:1,usageVersion:1,quotaMonitorVersion:1});}
 function monitorStores(){
   return {players:projectionStore('/monitorPlayers'),audit:projectionStore('/auditEvents')};
 }
