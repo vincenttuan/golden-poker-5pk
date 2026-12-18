@@ -58,6 +58,7 @@ test('unverified or missing identity never attributes attempts to client claims 
 });
 test('editor usage diagnostic needs coordinated synthetic input and uses only the diagnostic library namespace',()=>{
  const r=runtime({usage:true});assert.throws(()=>vm.runInContext('verifyUsageLibraryRuntime()',r.c),/required/);assert.equal(r.diagnosticReports.length,0);
+ assert.throws(()=>vm.runInContext('verifyUsageShared300()',r.c),/required/);assert.equal(r.diagnosticReports.length,0);
  assert.equal(vm.runInContext("verifyUsageLibraryRuntime('usage-check-synthetic',300).verified",r.c),true);
  assert.equal(r.diagnosticReports.length,1);assert.equal(r.diagnosticReports[0].runId,'usage-check-synthetic');assert.equal(r.diagnosticReports[0].events[0].count,300);
  assert.equal(r.usageReports.length,0);assert.equal(r.calls.length,0);assert.equal(r.records.size,0);

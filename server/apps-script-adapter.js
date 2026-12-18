@@ -199,6 +199,9 @@ function enableBackend(){
   if(!status.etag||databaseRequest('/serviceStatus','put',{...status.value,gameEnabled:true,version:2,apiUrl},status.etag).conflict)throw new Error('Service status update conflict');
   console.log('安全遊戲已啟用。');
 }
+// Empty until the coordinator supplies the shared synthetic run ID.
+const USAGE_DIAGNOSTIC_RUN_ID='';
+function verifyUsageShared300(){return verifyUsageLibraryRuntime(USAGE_DIAGNOSTIC_RUN_ID,300);}
 function verifyUsageLibraryRuntime(runId,count){
   // Editor-only. The coordinator supplies a shared synthetic run ID and delta;
   // running this without that input must do nothing, never invent a player ID.

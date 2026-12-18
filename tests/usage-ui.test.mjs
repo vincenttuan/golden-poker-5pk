@@ -45,3 +45,7 @@ test('missing identity does not create a shared anonymous storage entry',async()
 test('malformed usage cannot clear an established warning',async()=>{
  const f=fixture();await f.notice.observe(usage());await f.notice.observe({...usage(0,START+100),limit:2000});assert.equal(f.visible,true);f.notice.destroy();
 });
+test('same-account refresh preserves memory-only warning and original expiry',async()=>{
+ const f=fixture();f.storage.getItem=()=>{throw new Error('blocked');};f.storage.setItem=()=>{throw new Error('blocked');};
+ await f.notice.observe(usage());const before=f.text;await f.notice.refresh();assert.equal(f.visible,true);assert.equal(f.text,before);assert.equal(f.timers.size,1);f.notice.destroy();
+});

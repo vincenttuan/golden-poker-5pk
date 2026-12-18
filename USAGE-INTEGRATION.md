@@ -46,3 +46,11 @@ These are synthetic tests, not a live player load test or historical backfill.
 are required; running it without them does nothing and errors before services.
 It uses the library's separate diagnostic namespace and zero URL Fetch calls.
 Do not execute until the pinned library and a cross-game probe are coordinated.
+
+The editor-selectable `verifyUsageShared300()` consumer always contributes 300
+attempts to that shared synthetic run. `USAGE_DIAGNOSTIC_RUN_ID` intentionally
+remains empty until supplied by the coordinator; accidental execution before
+configuration fails without calling the library or URL Fetch. The shared notice
+container has no `hidden` attribute; only the module's inner box controls display.
+The synchronized shared UI also preserves memory-only warnings on same-account
+refresh, including their original estimated expiry.
