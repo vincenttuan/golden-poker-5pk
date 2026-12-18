@@ -1,7 +1,8 @@
-# Rolling usage advisory — local candidate
+# Rolling usage advisory — v2.5.3
 
 This branch adds integration for the shared owner-only `ArcadeUsage` library.
-It is not deployed. The manifest now pins the integration project's owner-only
+The backend was deployed as Apps Script version 12 on 2026-12-18 at 17:56
+Asia/Taipei. The manifest pins the integration project's owner-only
 library version 1 with development mode disabled. No new scopes,
 rules, transfer flags, polling service or per-game usage database is introduced.
 
@@ -67,3 +68,13 @@ returned `verified:true`, `count:900`, `warning:false`, `urlFetchCalls:0`,
 This is a shared-library diagnostic result, not a player transaction. Do not
 repeat it. At this checkpoint the production deployment remained version 11;
 release awaits the final 7PK contribution and the coordinated deployment update.
+
+## Production update
+
+After the coordinated release gate, the same endpoint was updated to version 12
+at 17:56 using the fixed `f894cf3` source and manifest. OAuth scopes, access and
+execution identity remain unchanged. A single static GET returned
+`{"service":"golden-5pk-secure-game","version":2,"quotaVersion":1,"usageVersion":1}`.
+No diagnostic was repeated and no real player hand, daily reward or sign-out
+was performed. The marker confirms deployed capabilities, not an authenticated
+gameplay or load test. The frontend release is v2.5.3 with refreshed module keys.
