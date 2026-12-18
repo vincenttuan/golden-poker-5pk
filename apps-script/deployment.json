@@ -4,7 +4,7 @@
   "projectId": "golden-5pk-vincenttuan",
   "status": "enabled-and-verified",
   "enabled": true,
-  "unitTestsPassed": 168,
+  "unitTestsPassed": 173,
   "rulesAssertionsPassed": 279,
   "localUIVerified": [
     "+10/-10 selection; 20-point deal deducts 20",
@@ -34,7 +34,7 @@
   "googlePlayerFlowVerified": true,
   "deploymentId": "AKfycbxLuEkmcAxDevH_zPYgKI8zGPwfvq-aRVWHLDCewKAnhlRjJ2xDGR6V8HxQvhJJhQM0bQ",
   "url": "https://script.google.com/macros/s/AKfycbxLuEkmcAxDevH_zPYgKI8zGPwfvq-aRVWHLDCewKAnhlRjJ2xDGR6V8HxQvhJJhQM0bQ/exec",
-  "appsScriptVersion": 12,
+  "appsScriptVersion": 13,
   "runtimeVerifiedOn": "2026-12-18",
   "verifiedOn": "2026-12-18",
   "pagesSourceCommit": "14f657dcdda96fd2b81f6693c838b23098a386a6",
@@ -55,8 +55,23 @@
     "v2.1: pair of queens pays 20; direct big guess wins 40; collect to 1080"
   ],
   "appVersion": "2.5.3",
-  "sourceSha256": "8eb6b573b46f7e298aa51b99da8921719931d8fbad0e134a149372a38eb7ad06",
+  "sourceSha256": "f4668f6c60200f47dd29e27e20637b7054a7efd3efc1ab6d7c8909675604d9a3",
   "sourceHashEncoding": "UTF-8 LF git blob",
+  "quotaMonitor": {
+    "quotaMonitorVersion": 1,
+    "backendSourceCommit": "670311e4834c3a471bac2dcd0bc5343b5589dbe4",
+    "libraryVersion": "3",
+    "developmentMode": false,
+    "deployedAt": "2026-12-18T18:29+08:00",
+    "deploymentMethod": "existing deployment updated through coordinated owner IAB",
+    "diagnostic": {"runId": "quota-monitor-20261218-1822-v3", "at": "2026-12-18T18:27:08+08:00", "executions": 1, "contribution": 300, "recordedTotal": 900, "status": "partial", "completeWindow": false, "actualRemaining": null, "referenceRemaining": null, "verified": true, "urlFetchCalls": 0, "syntheticOnly": true, "playerDataModified": false},
+    "formalHealthGet": {"requests": 1, "service": "golden-5pk-secure-game", "version": 2, "quotaVersion": 1, "usageVersion": 1, "quotaMonitorVersion": 1, "provesTransactionAvailability": false},
+    "oauthScopesAccessExecutionIdentityChanged": false,
+    "rulesAndTransferFlagsChanged": false,
+    "realPlayerActionsPerformed": false,
+    "playerUIChanged": false,
+    "historicalUsageBackfilled": false
+  },
   "usageAdvisory": {
     "usageVersion": 1,
     "backendSourceCommit": "f894cf3ac67797e847d737cb63a164b42ba9d582",
