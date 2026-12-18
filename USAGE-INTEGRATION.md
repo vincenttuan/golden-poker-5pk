@@ -54,3 +54,16 @@ result is 900 without a threshold warning. The shared notice
 container has no `hidden` attribute; only the module's inner box controls display.
 The synchronized shared UI also preserves memory-only warnings on same-account
 refresh, including their original estimated expiry.
+
+## Coordinated draft verification, 2026-12-18
+
+The owner IAB operator saved the Code.gs and manifest from fixed candidate
+`f894cf3ac67797e847d737cb63a164b42ba9d582` and verified the editor's copied source
+against that commit. Existing OAuth scopes, Web App access and execution identity
+were unchanged. At 17:53:47 Asia/Taipei, the single `verifyUsageShared300()` run
+returned `verified:true`, `count:900`, `warning:false`, `urlFetchCalls:0`,
+`syntheticOnly:true`, and `playerDataModified:false`.
+
+This is a shared-library diagnostic result, not a player transaction. Do not
+repeat it. At this checkpoint the production deployment remained version 11;
+release awaits the final 7PK contribution and the coordinated deployment update.
