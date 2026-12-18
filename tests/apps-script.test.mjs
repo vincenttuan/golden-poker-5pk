@@ -51,6 +51,14 @@ test('library failure or malformed output preserves successful score and origina
  }
  const absent=runtime({googleSubject:'synthetic-google-subject'});assert.equal(post(absent,command('init')).ok,true);assert.equal(absent.usageReports.length,0);
 });
+test('server-only aggregate report signal never leaks into player responses or overrides their personal notice',()=>{
+ for(const aggregateRecorded of [true,false]){
+  const r=runtime({usage:true,googleSubject:'synthetic-google-subject'});
+  r.faults.usageValue={schemaVersion:1,status:'ok',windowMs:86400000,limit:1000,count:1000,isLowerBound:true,warning:true,asOf:Date.now(),nextExpiryAt:null,warningClearsAt:null,aggregateRecorded,recordedTotal:12345};
+  const result=post(r,command('init'));assert.equal(result.ok,true);assert.equal(result.usage.warning,true);assert.equal(result.state.credits,500);
+  assert.doesNotMatch(JSON.stringify(result),/aggregateRecorded|recordedTotal/);assert.equal(r.usageReports.length,1);assert.equal(r.calls.length,10);
+ }
+});
 test('unverified or missing identity reports anonymous attempts without exposing a player warning',()=>{
  const missing=runtime({usage:true});assert.equal(post(missing,command('init')).usage.status,'unavailable');assert.equal(missing.usageReports.length,1);
  const rejected=runtime({usage:true,googleSubject:'synthetic-google-subject'});rejected.faults.authCode=400;assert.equal(post(rejected,command('init')).error.code,'unauthenticated');assert.equal(rejected.calls.length,1);assert.equal(rejected.usageReports.length,1);
@@ -88,8 +96,8 @@ test('quota monitor diagnostic uses only isolated library recording, never URL f
  const r=runtime({usage:true}),reports=[];
  r.c.ArcadeUsage.recordDiagnosticQuota=input=>{reports.push(input);return {schemaVersion:1,status:'partial',recordedTotal:900,games:[{gameId:'golden-poker-5pk',status:'ok',recorded:300}]};};
  assert.throws(()=>vm.runInContext('verifyQuotaMonitorRuntime()',r.c),/required/);assert.equal(reports.length,0);
- assert.equal(vm.runInContext("verifyQuotaMonitorRuntime('synthetic-quota-check',300).verified",r.c),true);
- assert.equal(reports.length,1);assert.equal(reports[0].events[0].count,300);assert.equal(reports[0].gameId,'golden-poker-5pk');
+ assert.equal(vm.runInContext('verifyQuotaMonitorShared300().verified',r.c),true);
+ assert.equal(reports.length,1);assert.equal(reports[0].runId,'quota-monitor-20261218-1822-v3');assert.equal(reports[0].events[0].count,300);assert.equal(reports[0].gameId,'golden-poker-5pk');
  assert.equal(r.calls.length,0);assert.equal(r.records.size,0);assert.equal(r.usageReports.length,0);assert.equal(r.metrics.propertyReads,0);
  for(const bad of [{schemaVersion:1,status:'unavailable'},{schemaVersion:1,status:'ok',recordedTotal:1200,games:[{gameId:'golden-poker-5pk',status:'ok',recorded:600}]}]){
   r.c.ArcadeUsage.recordDiagnosticQuota=()=>bad;assert.throws(()=>vm.runInContext("verifyQuotaMonitorRuntime('synthetic-invalid-summary',300)",r.c),/do not retry/);
@@ -183,7 +191,7 @@ test('health marker identifies quota backend without testing transaction availab
 });
 test('shared usage library is pinned without expanding OAuth scopes or changing the deployment identity',()=>{
  const manifest=JSON.parse(readFileSync(new URL('../apps-script/appsscript.json',import.meta.url),'utf8'));
- assert.deepEqual(manifest.dependencies.libraries,[{userSymbol:'ArcadeUsage',libraryId:'1up9N2Fvadgl-_dZxBXxoJSpTbIFiH_6o6We62z3m3iEvYGoSTddHvCEd',version:'1',developmentMode:false}]);
+ assert.deepEqual(manifest.dependencies.libraries,[{userSymbol:'ArcadeUsage',libraryId:'1up9N2Fvadgl-_dZxBXxoJSpTbIFiH_6o6We62z3m3iEvYGoSTddHvCEd',version:'3',developmentMode:false}]);
  assert.deepEqual(manifest.oauthScopes,['https://www.googleapis.com/auth/script.external_request','https://www.googleapis.com/auth/firebase.database','https://www.googleapis.com/auth/userinfo.email']);
  assert.equal(manifest.webapp.executeAs,'USER_DEPLOYING');
 });

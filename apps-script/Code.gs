@@ -557,6 +557,9 @@ function verifyUsageLibraryRuntime(runId,count){
   const result={verified:true,urlFetchCalls:0,syntheticOnly:true,playerDataModified:false,usage};
   console.log(JSON.stringify(result));return result;
 }
+const QUOTA_MONITOR_DIAGNOSTIC_RUN_ID='quota-monitor-20261218-1822-v3';
+// Execute once only in the coordinated window after Mary's 600 succeeds.
+function verifyQuotaMonitorShared300(){return verifyQuotaMonitorRuntime(QUOTA_MONITOR_DIAGNOSTIC_RUN_ID,300);}
 function verifyQuotaMonitorRuntime(runId,count){
   // Editor-only, separate diagnostic namespace. No default run ID or retries.
   if(typeof runId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(runId)||!Number.isInteger(count)||count<1||count>10000)throw new Error('Coordinated diagnostic run ID and count are required');
