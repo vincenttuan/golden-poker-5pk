@@ -58,9 +58,8 @@ test('unverified or missing identity never attributes attempts to client claims 
 });
 test('editor usage diagnostic needs coordinated synthetic input and uses only the diagnostic library namespace',()=>{
  const r=runtime({usage:true});assert.throws(()=>vm.runInContext('verifyUsageLibraryRuntime()',r.c),/required/);assert.equal(r.diagnosticReports.length,0);
- assert.throws(()=>vm.runInContext('verifyUsageShared300()',r.c),/required/);assert.equal(r.diagnosticReports.length,0);
- assert.equal(vm.runInContext("verifyUsageLibraryRuntime('usage-check-synthetic',300).verified",r.c),true);
- assert.equal(r.diagnosticReports.length,1);assert.equal(r.diagnosticReports[0].runId,'usage-check-synthetic');assert.equal(r.diagnosticReports[0].events[0].count,300);
+ assert.equal(vm.runInContext('verifyUsageShared300().verified',r.c),true);
+ assert.equal(r.diagnosticReports.length,1);assert.equal(r.diagnosticReports[0].runId,'usage-integration-20261218-1750-v1');assert.equal(r.diagnosticReports[0].events[0].count,300);
  assert.equal(r.usageReports.length,0);assert.equal(r.calls.length,0);assert.equal(r.records.size,0);
 });
 test('failed fetch, CAS conflict and projection quota remain counted; blocked cooldown and editor checks do not report',()=>{
@@ -146,7 +145,14 @@ test('pure editor runtime smoke makes zero external, Properties and Cache calls'
 test('health marker identifies quota backend without testing transaction availability or consuming services',()=>{
  const r=runtime({cache:true}),result=vm.runInContext('doGet()',r.c);
  assert.equal(result.service,'golden-5pk-secure-game');assert.equal(result.version,2);assert.equal(result.quotaVersion,1);
+ assert.equal(result.usageVersion,1);
  assert.equal(r.calls.length,0);assert.equal(r.metrics.propertyReads,0);assert.equal(r.metrics.cacheReads,0);
+});
+test('shared usage library is pinned without expanding OAuth scopes or changing the deployment identity',()=>{
+ const manifest=JSON.parse(readFileSync(new URL('../apps-script/appsscript.json',import.meta.url),'utf8'));
+ assert.deepEqual(manifest.dependencies.libraries,[{userSymbol:'ArcadeUsage',libraryId:'1up9N2Fvadgl-_dZxBXxoJSpTbIFiH_6o6We62z3m3iEvYGoSTddHvCEd',version:'1',developmentMode:false}]);
+ assert.deepEqual(manifest.oauthScopes,['https://www.googleapis.com/auth/script.external_request','https://www.googleapis.com/auth/firebase.database','https://www.googleapis.com/auth/userinfo.email']);
+ assert.equal(manifest.webapp.executeAs,'USER_DEPLOYING');
 });
 test('isolated editor CAS smoke uses exactly five fetches and deletes only its synthetic fixture',()=>{
  const r=runtime({cache:true,firebase:true});r.records.set('/accounts/untouched.json',{revision:8,value:{credits:1234}});

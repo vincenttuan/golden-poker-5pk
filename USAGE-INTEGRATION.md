@@ -1,8 +1,8 @@
 # Rolling usage advisory — local candidate
 
 This branch adds integration for the shared owner-only `ArcadeUsage` library.
-It is not deployed. The pinned library ID/version and coordinated cloud probe
-input must come from the integration project before release. No new scopes,
+It is not deployed. The manifest now pins the integration project's owner-only
+library version 1 with development mode disabled. No new scopes,
 rules, transfer flags, polling service or per-game usage database is introduced.
 
 Each doPost execution collects timestamped attempts immediately before the real
@@ -48,9 +48,9 @@ It uses the library's separate diagnostic namespace and zero URL Fetch calls.
 Do not execute until the pinned library and a cross-game probe are coordinated.
 
 The editor-selectable `verifyUsageShared300()` consumer always contributes 300
-attempts to that shared synthetic run. `USAGE_DIAGNOSTIC_RUN_ID` intentionally
-remains empty until supplied by the coordinator; accidental execution before
-configuration fails without calling the library or URL Fetch. The shared notice
+attempts to run `usage-integration-20261218-1750-v1`. Do not run it until the
+coordinator confirms Mary's preceding +600 succeeded; the expected combined
+result is 900 without a threshold warning. The shared notice
 container has no `hidden` attribute; only the module's inner box controls display.
 The synchronized shared UI also preserves memory-only warnings on same-account
 refresh, including their original estimated expiry.

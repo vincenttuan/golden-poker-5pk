@@ -488,7 +488,7 @@ function doPost(event){
   }
   return jsonResponse({...result,usage});
 }
-function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2,quotaVersion:1});}
+function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2,quotaVersion:1,usageVersion:1});}
 function monitorStores(){
   return {players:projectionStore('/monitorPlayers'),audit:projectionStore('/auditEvents')};
 }
@@ -541,8 +541,8 @@ function enableBackend(){
   if(!status.etag||databaseRequest('/serviceStatus','put',{...status.value,gameEnabled:true,version:2,apiUrl},status.etag).conflict)throw new Error('Service status update conflict');
   console.log('安全遊戲已啟用。');
 }
-// Empty until the coordinator supplies the shared synthetic run ID.
-const USAGE_DIAGNOSTIC_RUN_ID='';
+// Coordinated synthetic run: execute only after the preceding 600 succeeds.
+const USAGE_DIAGNOSTIC_RUN_ID='usage-integration-20261218-1750-v1';
 function verifyUsageShared300(){return verifyUsageLibraryRuntime(USAGE_DIAGNOSTIC_RUN_ID,300);}
 function verifyUsageLibraryRuntime(runId,count){
   // Editor-only. The coordinator supplies a shared synthetic run ID and delta;
