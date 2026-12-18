@@ -2,9 +2,9 @@ import {normalizeState} from './engine.js?v=2.3.2';
 import {createQuotaGuard} from './arcade-quota.js';
 const error=(code,message)=>Object.assign(new Error(message),{code});
 export class ScriptGameService {
-  constructor(api,db,user,{fetcher=(...args)=>globalThis.fetch(...args),storage=globalThis.sessionStorage,profileStorage=globalThis.localStorage,quotaGuard=createQuotaGuard(),timeout=12000,loadTimeout=12000,fallbackDelay=2500,probeDelay=3000}={}){
+  constructor(api,db,user,{fetcher=(...args)=>globalThis.fetch(...args),storage=globalThis.sessionStorage,profileStorage=globalThis.localStorage,quotaGuard=createQuotaGuard(),onUsage=()=>{},timeout=12000,loadTimeout=12000,fallbackDelay=2500,probeDelay=3000}={}){
     this.api=api;this.db=db;this.user=user;this.fetcher=fetcher;this.storage=storage;this.timeout=timeout;
-    this.quotaGuard=quotaGuard;this.profileStorage=profileStorage;this.loadTimeout=loadTimeout;this.fallbackDelay=fallbackDelay;this.probeDelay=probeDelay;this.controllers=new Set();
+    this.onUsage=onUsage;this.quotaGuard=quotaGuard;this.profileStorage=profileStorage;this.loadTimeout=loadTimeout;this.fallbackDelay=fallbackDelay;this.probeDelay=probeDelay;this.controllers=new Set();
     this.key='5pk-pending:'+user.uid;this.listeners=new Set();this.waiters=new Set();this.latest=null;this.status=null;this.pending=null;this.closed=false;
     try{this.pending=JSON.parse(storage?.getItem(this.key)||'null');}catch{}
     this.ready=new Promise((resolve,reject)=>{
@@ -63,10 +63,11 @@ export class ScriptGameService {
       const idToken=await this.user.getIdToken();if(this.closed||controller.signal.aborted)return;
       this.quotaGuard.assertAllowed();
       const response=await this.fetcher(this.status.apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},credentials:'omit',redirect:'follow',signal:controller.signal,body:JSON.stringify({idToken,command:{action:'init',payload:{},revision:0,requestId:'r-'+crypto.randomUUID()}})});
-      if(response.ok){const result=await response.json();this.quotaGuard.observe(result.error);this.quotaGuard.observe(result.quota);if(result.ok===true)this.profileStorage?.setItem(key,JSON.stringify({identity}));}
+      if(response.ok){const result=await response.json();if(this.closed||controller.signal.aborted)return;this.observeUsage(result.usage);this.quotaGuard.observe(result.error);this.quotaGuard.observe(result.quota);if(result.ok===true)this.profileStorage?.setItem(key,JSON.stringify({identity}));}
     }catch{}finally{clearTimeout(timer);if(controller){this.controllers.delete(controller);this.profileSyncing=false;}}
   }
   subscribe(callback){this.listeners.add(callback);return ()=>this.listeners.delete(callback);}
+  observeUsage(usage){if(!this.closed&&usage)try{Promise.resolve(this.onUsage(usage)).catch(()=>{});}catch{/* Advisory UI must never affect the game outcome. */}}
   dispose(){this.closed=true;this.stop?.();this.stopStatus?.();for(const controller of this.controllers)controller.abort();this.controllers.clear();this.listeners.clear();this.waiters.clear();}
   async execute(action,payload,revision){
     if(this.closed)throw error('cancelled','帳號已切換。');
@@ -78,35 +79,43 @@ export class ScriptGameService {
     this.quotaGuard.assertAllowed();
     const command=this.pending||{action,payload,revision,requestId:'r-'+crypto.randomUUID()};
     this.pending=command;try{this.storage?.setItem(this.key,JSON.stringify(command));}catch{}
-    const started=performance.now();let timer,ack,probe;
+    const started=performance.now();let timer,ack,probe,receiptConfirmed=false,expired=false;
     const controller=new AbortController();this.controllers.add(controller);
+    const releaseTransport=()=>{clearTimeout(timer);controller.abort();this.controllers.delete(controller);};
+    const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;releaseTransport();reject(error('timeout','尚未確認結果，請按「確認上次操作」，不會重複扣分。'));},this.timeout);});
     this.inflight=true;
     const confirmed=new Promise(resolve=>{
-      ack=s=>{if(command.action==='init'||s.receipts?.[command.requestId]!==undefined)resolve(s);};
+      ack=s=>{if(command.action==='init'||s.receipts?.[command.requestId]!==undefined){receiptConfirmed=true;resolve(s);}};
       this.waiters.add(ack);if(this.latest)ack(this.latest);
     });
     const http=(async()=>{
       const idToken=await this.user.getIdToken();
       if(this.closed||controller.signal.aborted)throw error('cancelled','帳號或連線已變更，請確認原操作。');
+      if(receiptConfirmed)return this.latest;
       this.quotaGuard.assertAllowed();
       const response=await this.fetcher(this.status.apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},credentials:'omit',redirect:'follow',signal:controller.signal,body:JSON.stringify({idToken,command})});
+      if(this.closed||expired||controller.signal.aborted)throw error('cancelled','帳號或連線已變更。');
       if(!response.ok)throw error('unavailable','網路回應延遲，請按「確認上次操作」。');
       const result=await response.json();
+      if(this.closed||expired||controller.signal.aborted)throw error('cancelled','帳號或連線已變更。');
+      this.observeUsage(result.usage);
       this.quotaGuard.observe(result.error);this.quotaGuard.observe(result.quota);
       if(!result.ok)throw Object.assign(error(result.error?.code||'unavailable',result.error?.message||'操作未完成。'),{reason:result.error?.reason,scope:result.error?.scope,retryAfterMs:result.error?.retryAfterMs});
-      if(!this.closed)this.receive(result.state);
+      // A realtime receipt already settled this command. Late HTTP may carry an
+      // advisory, but must not touch state/pending belonging to the next command.
+      if(!receiptConfirmed)this.receive(result.state);
       return this.latest||normalizeState(result.state);
-    })();
+    })().finally(releaseTransport);
     // One bounded read can find a committed receipt when the live event or HTTP
     // redirect is delayed. Never re-send a write or guess the resulting balance.
     if(this.api.get)probe=setTimeout(()=>{if(!this.closed)void this.api.get(this.api.ref(this.db,`accounts/${this.user.uid}/public`)).then(s=>{if(!this.closed&&s.val())this.receive(s.val());}).catch(()=>{});},this.probeDelay);
     try{
-      const value=await Promise.race([http,confirmed,new Promise((_,reject)=>{timer=setTimeout(()=>reject(error('timeout','尚未確認結果，請按「確認上次操作」，不會重複扣分。')),this.timeout);})]);
+      const value=await Promise.race([http,confirmed,deadline]);
       this.clearPending();this.lastLatency=Math.round(performance.now()-started);return value;
     }catch(e){
       // A timeout or dropped response retains its original request ID.
       if(['invalid-argument','request-reused','conflict','rate-limited','failed-precondition','already-claimed','out-of-range','data-loss','migration-required'].includes(e.code))this.clearPending();
       throw e;
-    }finally{clearTimeout(timer);clearTimeout(probe);controller.abort();this.controllers.delete(controller);this.waiters.delete(ack);this.inflight=false;}
+    }finally{clearTimeout(probe);if(!receiptConfirmed)releaseTransport();this.waiters.delete(ack);this.inflight=false;}
   }
 }

@@ -30,7 +30,7 @@ test('one receipt read confirms a committed command while HTTP and live events a
  let command,signal,writes=0;
  const f=fixture({timeout:200,fetcher:async(_url,options)=>{const c=JSON.parse(options.body).command;if(c.action==='init')return {ok:true,json:async()=>({ok:true})};command=c;signal=options.signal;writes++;return new Promise(()=>{});}});
  await f.service.load();f.api.get=async path=>{f.reads.push(path);return {val:()=>({...f.saved,credits:490,revision:1,receipts:{[command.requestId]:1}})};};
- const result=await f.service.execute('deal',{},0);assert.equal(result.credits,490);assert.equal(writes,1);assert.equal(f.reads.length,1);assert.equal(signal.aborted,true);assert.equal(f.service.pending,null);f.service.dispose();
+ const result=await f.service.execute('deal',{},0);assert.equal(result.credits,490);assert.equal(writes,1);assert.equal(f.reads.length,1);assert.equal(signal.aborted,false);assert.equal(f.service.pending,null);f.service.dispose();assert.equal(signal.aborted,true);
 });
 test('receipt read without matching ack never guesses success; timeout aborts and retains original request',async()=>{
  let signal;
@@ -56,6 +56,48 @@ test('failed changed-profile repair is throttled across reloads and never become
 });
 
 const quota={code:'resource-exhausted',reason:'google-urlfetch-daily',scope:'owner',retryAfterMs:300000,message:'daily limit'};
+const usageWarning={schemaVersion:1,status:'ok',windowMs:86400000,limit:1000,count:1000,isLowerBound:true,warning:true,asOf:100,nextExpiryAt:86400100,warningClearsAt:86400100};
+test('receipt resolves play immediately; existing late HTTP delivers usage only without changing a later command',async()=>{
+ const requests=[],notices=[];const f=fixture({timeout:500,probeDelay:1000,onUsage:u=>notices.push(u),fetcher:(_url,o)=>new Promise(resolve=>requests.push({resolve,signal:o.signal,command:JSON.parse(o.body).command}))});await f.service.load();
+ const first=f.service.execute('deal',{},0);await tick();const id=requests[0].command.requestId;
+ f.callbacks.get('accounts/alice/public')({val:()=>({...f.saved,revision:1,credits:490,receipts:{[id]:1}})});
+ assert.equal((await first).credits,490);assert.equal(requests[0].signal.aborted,false);assert.equal(f.service.inflight,false);
+ const second=f.service.execute('draw',{},1);await tick();const secondId=f.service.pending.requestId;
+ requests[0].resolve({ok:true,json:async()=>({ok:true,usage:usageWarning,state:{...f.saved,revision:99,credits:99999}})});await tick();
+ assert.deepEqual(notices,[usageWarning]);assert.equal(f.service.latest.credits,490);assert.equal(f.service.latest.revision,1);assert.equal(f.service.pending.requestId,secondId);
+ requests[1].resolve({ok:true,json:async()=>({ok:true,state:{...f.saved,revision:2,credits:490,receipts:{[secondId]:2}}})});await second;
+ assert.equal(requests.length,2);assert.equal(f.service.pending,null);f.service.dispose();
+});
+test('original deadline bounds late HTTP and never resends or emits a timed-out usage notice',async()=>{
+ let resolve,signal,calls=0;const notices=[];
+ const f=fixture({timeout:20,probeDelay:1000,onUsage:u=>notices.push(u),fetcher:(_url,o)=>{calls++;signal=o.signal;return new Promise(r=>resolve=r);}});await f.service.load();
+ const action=f.service.execute('deal',{},0);await tick();const id=f.service.pending.requestId;
+ f.callbacks.get('accounts/alice/public')({val:()=>({...f.saved,revision:1,receipts:{[id]:1}})});await action;
+ await new Promise(r=>setTimeout(r,35));assert.equal(signal.aborted,true);assert.equal(calls,1);assert.equal(f.service.controllers.size,0);
+ resolve({ok:true,json:async()=>({ok:true,usage:usageWarning,state:f.saved})});await tick();assert.deepEqual(notices,[]);assert.equal(calls,1);f.service.dispose();
+});
+test('account disposal suppresses an old request notice and late HTTP failure cannot undo an acknowledged result',async()=>{
+ for(const dispose of [false,true]){
+  let resolve,signal;const notices=[];const f=fixture({timeout:100,onUsage:u=>notices.push(u),fetcher:(_url,o)=>{signal=o.signal;return new Promise(r=>resolve=r);}});await f.service.load();
+  const action=f.service.execute('deal',{},0);await tick();const id=f.service.pending.requestId;
+  f.callbacks.get('accounts/alice/public')({val:()=>({...f.saved,revision:1,credits:490,receipts:{[id]:1}})});await action;
+  if(dispose)f.service.dispose();
+  resolve({ok:true,json:async()=>({ok:false,error:{code:'unavailable',message:'old response'},usage:usageWarning})});await tick();
+  assert.equal(f.service.latest.credits,490);assert.equal(f.service.pending,null);assert.equal(signal.aborted,true);assert.equal(notices.length,dispose?0:1);f.service.dispose();
+ }
+});
+test('receipt obtained before token resolution prevents an unnecessary late POST',async()=>{
+ let release,calls=0;const f=fixture({timeout:100,fetcher:async()=>{calls++;throw Error('must not POST');}});await f.service.load();f.user.getIdToken=()=>new Promise(resolve=>release=resolve);
+ const action=f.service.execute('deal',{},0),id=f.service.pending.requestId;
+ f.callbacks.get('accounts/alice/public')({val:()=>({...f.saved,revision:1,receipts:{[id]:1}})});await action;release('synthetic');await tick();assert.equal(calls,0);assert.equal(f.service.controllers.size,0);f.service.dispose();
+});
+test('usage is advisory on success and error; a broken notice callback never changes either result',async()=>{
+ for(const success of [false,true]){
+  const f=fixture({onUsage:()=>{throw Error('UI unavailable');},fetcher:async(_url,o)=>{const c=JSON.parse(o.body).command;return {ok:true,json:async()=>success?{ok:true,usage:usageWarning,state:{...f.saved,revision:1,receipts:{[c.requestId]:1}}}:{ok:false,usage:{schemaVersion:1,status:'unavailable'},error:{code:'unavailable',message:'original'}}};}});await f.service.load();
+  if(success){assert.equal((await f.service.execute('deal',{},0)).revision,1);assert.equal(f.service.pending,null);}else{await assert.rejects(f.service.execute('deal',{},0),{code:'unavailable',message:'original'});assert.ok(f.service.pending);}
+  f.service.dispose();
+ }
+});
 test('daily exhaustion retains original command; shared guard blocks other games and expiry never auto-retries',async()=>{
  const shared=memory();let now=1000,calls=0;const bodies=[];
  const f=fixture({quotaGuard:createQuotaGuard({storage:shared,now:()=>now}),fetcher:async(_url,options)=>{

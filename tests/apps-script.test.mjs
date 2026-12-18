@@ -6,18 +6,19 @@ function firebaseValue(value){
  const entries=Object.keys(value).sort().map(k=>[k,firebaseValue(value[k])]).filter(([,v])=>v!==null);
  return entries.length?Object.fromEntries(entries):null;
 }
-function runtime({cache=false,firebase=false}={}){
+function runtime({cache=false,firebase=false,usage=false,googleSubject}={}){
  const records=new Map(),calls=[],properties=new Map([['DRAW_SECRET','test-secret'],['GAME_ENABLED','true']]);
- const cacheValues=new Map(),metrics={hmac:0,uuid:0,propertyReads:0,propertyWrites:0,cacheReads:0,cacheWrites:0,cacheRemoves:0},faults={};
+ const cacheValues=new Map(),usageReports=[],diagnosticReports=[],metrics={hmac:0,uuid:0,propertyReads:0,propertyWrites:0,cacheReads:0,cacheWrites:0,cacheRemoves:0},faults={};
  const c=vm.createContext({console,Date,Intl,Uint32Array,JSON,Map,Set,ContentService:{MimeType:{JSON:'json'},createTextOutput:s=>({setMimeType:()=>JSON.parse(s)})},
  PropertiesService:{getScriptProperties:()=>({getProperty:k=>{metrics.propertyReads++;return properties.get(k);},setProperty:(k,v)=>{metrics.propertyWrites++;if(faults.propertyWrite)throw Error('properties unavailable');properties.set(k,v);}})},
  ScriptApp:{getOAuthToken:()=>'owner-test-token'},
+ ArcadeUsage:usage?{recordDiagnosticUsage:input=>{diagnosticReports.push(JSON.parse(JSON.stringify(input)));return {schemaVersion:1,status:'ok',count:input.events[0].count};},recordUsage:input=>{usageReports.push(JSON.parse(JSON.stringify(input)));if(faults.usage)throw Error('private library unavailable');return faults.usageValue||{schemaVersion:1,status:'ok',windowMs:86400000,limit:1000,count:1000,isLowerBound:true,warning:true,asOf:Date.now(),nextExpiryAt:Date.now()+86400000,warningClearsAt:Date.now()+86400000};}}:undefined,
  CacheService:cache?{getScriptCache:()=>({get:key=>{metrics.cacheReads++;if(faults.cache)throw Error('cache unavailable');return cacheValues.get(key)||null;},put:(key,value,ttl)=>{metrics.cacheWrites++;if(faults.cache)throw Error('cache unavailable');assert.equal(ttl,60);cacheValues.set(key,value);},remove:key=>{metrics.cacheRemoves++;return cacheValues.delete(key);}})}:undefined,
  Utilities:{getUuid:()=>{metrics.uuid++;return randomUUID();},computeHmacSha256Signature:(s,key)=>{metrics.hmac++;return Array.from(createHmac('sha256',key).update(s).digest());},base64DecodeWebSafe:s=>Buffer.from(s,'base64url'),newBlob:b=>({getDataAsString:()=>b.toString()})},
  UrlFetchApp:{fetch:(url,o)=>{
   calls.push({url,options:o});let code=200,value,etag;
   if(faults.fetchAt===calls.length)throw Error(faults.fetchMessage);
-  if(url.includes('accounts:lookup')){value={users:[{localId:'alice',displayName:'Alice',photoUrl:'https://lh3.googleusercontent.com/a/test',emailVerified:true,providerUserInfo:[{providerId:'google.com'}]}]};}
+  if(url.includes('accounts:lookup')){value={users:[{localId:'alice',displayName:'Alice',photoUrl:'https://lh3.googleusercontent.com/a/test',emailVerified:true,providerUserInfo:[{providerId:'google.com',rawId:googleSubject}]}]};}
   else{const parsed=new URL(url),key=parsed.pathname,old=records.get(key);etag=String(old?.revision||0);
    if(o.method==='put'){if(faults.conflictPath===key&&faults.conflicts>0){faults.conflicts--;code=412;value=old?.value||null;}else if(o.headers['if-match']!==etag){code=412;value=old?.value||null;}else{value=JSON.parse(o.payload);if(firebase)value=firebaseValue(value);records.set(key,{value,revision:Number(etag)+1});etag=String(Number(etag)+1);if(faults.afterWrite===key){faults.afterWrite=null;throw Error('response lost');}}}
    else if(parsed.searchParams.get('shallow')==='true'){assert.equal(o.headers['X-Firebase-ETag'],undefined,'shallow reads cannot request ETags');const prefix=key.replace(/\.json$/,'/');value=Object.fromEntries([...records.keys()].filter(k=>k.startsWith(prefix)).map(k=>[k.slice(prefix.length).replace(/\.json$/,''),true]));}
@@ -25,13 +26,50 @@ function runtime({cache=false,firebase=false}={}){
   }
   if(url.includes('accounts:lookup')&&faults.authCode)code=faults.authCode;
   return {getResponseCode:()=>code,getContentText:()=>JSON.stringify(value),getAllHeaders:()=>({ETag:etag})};
- }}});vm.runInContext(source,c);return {c,calls,records,properties,cacheValues,metrics,faults};
+ }}});vm.runInContext(source,c);return {c,calls,records,properties,cacheValues,metrics,faults,usageReports,diagnosticReports};
 }
 const token=(extra={})=>'e30.'+Buffer.from(JSON.stringify({aud:'golden-5pk-vincenttuan',iss:'https://securetoken.google.com/golden-5pk-vincenttuan',sub:'alice',exp:Date.now()/1000+3600,firebase:{sign_in_provider:'google.com'},...extra})).toString('base64url')+'.test';
 const command=action=>({action,revision:0,payload:{},requestId:'r-'+randomUUID()});
 function post(r,c,idToken=token()){r.c.event={postData:{contents:JSON.stringify({idToken,command:c})}};return vm.runInContext('doPost(event)',r.c);}
 
 const dailyError='Service invoked too many times for one day: urlfetch.';
+test('usage counts actual auth, account and projection attempts once without additional fetches or public subject',()=>{
+ const r=runtime({cache:true,firebase:true,usage:true,googleSubject:'synthetic-google-subject'});const start=Date.now();
+ const init=post(r,command('init'));assert.equal(init.ok,true);assert.equal(init.usage.warning,true);assert.equal(r.calls.length,10);
+ assert.equal(r.usageReports.length,1);assert.equal(r.usageReports[0].gameId,'golden-poker-5pk');assert.equal(r.usageReports[0].googleSubject,'synthetic-google-subject');
+ assert.equal(r.usageReports[0].events.reduce((n,e)=>n+e.count,0),10);assert.ok(r.usageReports[0].events.every(e=>e.at>=start&&e.at<=Date.now()&&Number.isInteger(e.count)));
+ const c=command('daily');assert.equal(post(r,c).ok,true);assert.equal(post(r,c).ok,true);
+ assert.deepEqual(r.usageReports.map(p=>p.events.reduce((n,e)=>n+e.count,0)),[10,6,2]);assert.equal(r.calls.length,18);
+ assert.doesNotMatch(JSON.stringify(init),/synthetic-google-subject|googleSubject|owner-test-token/);
+ assert.doesNotMatch(JSON.stringify([...r.records.values()]),/synthetic-google-subject|googleSubject/);
+});
+test('library failure or malformed output preserves successful score and original failed operation',()=>{
+ for(const failure of ['throw','malformed']){
+  const r=runtime({usage:true,googleSubject:'synthetic-google-subject'});r.faults.usage=failure==='throw';if(failure==='malformed')r.faults.usageValue={status:'ok',count:-1,googleSubject:'must-not-leak'};
+  const init=post(r,command('init'));assert.equal(init.ok,true);assert.equal(init.state.credits,500);assert.deepEqual(init.usage,{schemaVersion:1,status:'unavailable'});
+  const rejected=post(r,command('collect'));assert.equal(rejected.ok,false);assert.equal(rejected.error.code,'failed-precondition');assert.deepEqual(rejected.usage,{schemaVersion:1,status:'unavailable'});assert.equal(r.usageReports.length,2);
+ }
+ const absent=runtime({googleSubject:'synthetic-google-subject'});assert.equal(post(absent,command('init')).ok,true);assert.equal(absent.usageReports.length,0);
+});
+test('unverified or missing identity never attributes attempts to client claims or another user',()=>{
+ const missing=runtime({usage:true});assert.equal(post(missing,command('init')).usage.status,'unavailable');assert.equal(missing.usageReports.length,0);
+ const rejected=runtime({usage:true,googleSubject:'synthetic-google-subject'});rejected.faults.authCode=400;assert.equal(post(rejected,command('init')).error.code,'unauthenticated');assert.equal(rejected.calls.length,1);assert.equal(rejected.usageReports.length,0);
+ const mismatch=runtime({usage:true,googleSubject:'synthetic-google-subject'});assert.equal(post(mismatch,command('init'),token({sub:'bob'})).error.code,'unauthenticated');assert.equal(mismatch.usageReports.length,0);
+});
+test('editor usage diagnostic needs coordinated synthetic input and uses only the diagnostic library namespace',()=>{
+ const r=runtime({usage:true});assert.throws(()=>vm.runInContext('verifyUsageLibraryRuntime()',r.c),/required/);assert.equal(r.diagnosticReports.length,0);
+ assert.equal(vm.runInContext("verifyUsageLibraryRuntime('usage-check-synthetic',300).verified",r.c),true);
+ assert.equal(r.diagnosticReports.length,1);assert.equal(r.diagnosticReports[0].runId,'usage-check-synthetic');assert.equal(r.diagnosticReports[0].events[0].count,300);
+ assert.equal(r.usageReports.length,0);assert.equal(r.calls.length,0);assert.equal(r.records.size,0);
+});
+test('failed fetch, CAS conflict and projection quota remain counted; blocked cooldown and editor checks do not report',()=>{
+ const r=runtime({cache:true,usage:true,googleSubject:'synthetic-google-subject'});post(r,command('init'));
+ r.faults.conflictPath='/accounts/alice.json';r.faults.conflicts=3;assert.equal(post(r,command('daily')).error.code,'conflict');assert.equal(r.usageReports.at(-1).events.reduce((n,e)=>n+e.count,0),7);
+ r.faults.fetchAt=r.calls.length+4;r.faults.fetchMessage=dailyError;
+ const committed=post(r,command('daily'));assert.equal(committed.ok,true);assert.equal(committed.usage.status,'ok');assert.equal(committed.quota.reason,'google-urlfetch-daily');assert.equal(r.usageReports.at(-1).events.reduce((n,e)=>n+e.count,0),4);
+ const reports=r.usageReports.length,calls=r.calls.length;assert.equal(post(r,command('init')).error.reason,'google-urlfetch-daily');assert.equal(r.usageReports.length,reports);assert.equal(r.calls.length,calls);
+ vm.runInContext('doGet();verifyQuotaPureRuntime()',r.c);assert.equal(r.usageReports.length,reports);
+});
 test('both daily URL Fetch spellings open a bounded circuit; further requests cost zero fetches',()=>{
  for(const message of [dailyError,'Service invoked too many times: urlfetch.','單日叫用下列服務的次數過多：urlfetch。']){
   const r=runtime();r.faults.fetchAt=1;r.faults.fetchMessage=message;

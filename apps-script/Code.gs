@@ -347,6 +347,19 @@ let drawSecret;
 const DAILY_QUOTA_PAUSE_MS=300000;
 const DAILY_QUOTA_PROPERTY='URLFETCH_DAILY_BLOCKED_UNTIL';
 let requestQuotaUntil=null;
+let requestUsage=null;
+function reportRequestUsage(context){
+  const unavailable={schemaVersion:1,status:'unavailable'};
+  if(!context?.googleSubject||!context.events.length)return unavailable;
+  try{
+    if(typeof ArcadeUsage==='undefined')return unavailable;
+    const value=ArcadeUsage.recordUsage({gameId:'golden-poker-5pk',googleSubject:context.googleSubject,events:context.events});
+    if(value?.schemaVersion!==1||value.status!=='ok'||value.windowMs!==86400000||value.limit!==1000||!Number.isInteger(value.count)||value.count<0||value.count>1000||value.warning!==(value.count===1000)||value.isLowerBound!==(value.count===1000)||!Number.isSafeInteger(value.asOf))return unavailable;
+    if(![value.nextExpiryAt,value.warningClearsAt].every(v=>v===null||Number.isSafeInteger(v)))return unavailable;
+    const {schemaVersion,status,windowMs,limit,count,isLowerBound,warning,asOf,nextExpiryAt,warningClearsAt}=value;
+    return {schemaVersion,status,windowMs,limit,count,isLowerBound,warning,asOf,nextExpiryAt,warningClearsAt};
+  }catch{return unavailable;}
+}
 function isDailyUrlFetchError(error){
   const message=String(error?.message||error);
   if(/in a short time|short[- ]time|短時間/i.test(message))return false;
@@ -362,7 +375,10 @@ function quotaFetch(url,options){
   // All games executing as one owner share Google's daily quota.
   if(requestQuotaUntil===null){const stored=Number(PropertiesService.getScriptProperties().getProperty(DAILY_QUOTA_PROPERTY));requestQuotaUntil=Number.isFinite(stored)?stored:0;}
   if(requestQuotaUntil>Date.now())throw quotaFailure(requestQuotaUntil);
-  try{return UrlFetchApp.fetch(url,options);}catch(error){
+  try{
+    if(requestUsage){const at=Date.now(),last=requestUsage.events[requestUsage.events.length-1];if(last?.at===at)last.count++;else requestUsage.events.push({at,count:1});}
+    return UrlFetchApp.fetch(url,options);
+  }catch(error){
     if(!isDailyUrlFetchError(error))throw error;
     requestQuotaUntil=Date.now()+DAILY_QUOTA_PAUSE_MS;
     try{PropertiesService.getScriptProperties().setProperty(DAILY_QUOTA_PROPERTY,String(requestQuotaUntil));}catch{/* The current request and browser still stop; never mask the known quota error. */}
@@ -399,7 +415,8 @@ function verifyPlayer(idToken){
   const user=JSON.parse(response.getContentText()).users?.[0];
   if(!user||user.disabled||!user.emailVerified||!user.providerUserInfo?.some(p=>p.providerId==='google.com')||!/^[A-Za-z0-9_-]{1,128}$/.test(user.localId))throw new GameError('unauthenticated','請使用已驗證的 Google 帳號。');
   if(claims.sub!==user.localId)throw new GameError('unauthenticated','登入來源不正確。');
-  return {uid:user.localId,displayName:user.displayName,photoURL:user.photoUrl};
+  const google=user.providerUserInfo.find(p=>p.providerId==='google.com');
+  return {uid:user.localId,displayName:user.displayName,photoURL:user.photoUrl,googleSubject:typeof google.rawId==='string'&&google.rawId?google.rawId:null};
 }
 function serverRandomSource(){
   const secret=drawSecret||(drawSecret=PropertiesService.getScriptProperties().getProperty('DRAW_SECRET'));
@@ -443,6 +460,7 @@ function projectionStore(path){
 }
 function doPost(event){
   requestQuotaUntil=null;
+  requestUsage={googleSubject:null,events:[]};let result,usage;
   try{
     const body=event?.postData?.contents||'';
     if(body.length>12000)throw new GameError('invalid-argument','請求過大。');
@@ -451,6 +469,7 @@ function doPost(event){
     const command=validateCommand(payload.command);
     if(PropertiesService.getScriptProperties().getProperty('GAME_ENABLED')!=='true')throw new GameError('maintenance','安全升級中，請稍後再試。');
     const player=verifyPlayer(payload.idToken),uid=player.uid;
+    requestUsage.googleSubject=player.googleSubject;
     const store={read:id=>databaseRequest('/accounts/'+id),legacy:id=>databaseRequest('/players/'+id).value,
       compareAndSet:(id,etag,value)=>{if(!etag)throw new GameError('unavailable','無法確認存檔版本。');return !databaseRequest('/accounts/'+id,'put',value,etag).conflict;}};
     let deck,card,committed;
@@ -460,8 +479,14 @@ function doPost(event){
     // not wait for the ranking projection. A projection failure never rolls back a hand.
     try{publishLeaderboard(projectionStore('/leaderboard'),player,state);}catch(e){console.warn('Ranking projection deferred; next action or login repairs it.');}
     try{publishMonitor(monitorStores(),player,committed);}catch(e){console.warn('Monitor projection deferred; canonical audit is retained for repair.');}
-    return jsonResponse({ok:true,state,...(requestQuotaUntil>Date.now()?{quota:safeGameError(quotaFailure(requestQuotaUntil))}:{})});
-  }catch(error){return jsonResponse({ok:false,error:safeGameError(error)});}
+    result={ok:true,state,...(requestQuotaUntil>Date.now()?{quota:safeGameError(quotaFailure(requestQuotaUntil))}:{})};
+  }catch(error){result={ok:false,error:safeGameError(error)};}
+  finally{
+    // Capture once after every network attempt. Meter failure cannot replace a
+    // committed result or the original error; diagnostics never enter this path.
+    const context=requestUsage;requestUsage=null;usage=reportRequestUsage(context);
+  }
+  return jsonResponse({...result,usage});
 }
 function doGet(){return jsonResponse({service:'golden-5pk-secure-game',version:2,quotaVersion:1});}
 function monitorStores(){
@@ -515,6 +540,16 @@ function enableBackend(){
   const status=databaseRequest('/serviceStatus');
   if(!status.etag||databaseRequest('/serviceStatus','put',{...status.value,gameEnabled:true,version:2,apiUrl},status.etag).conflict)throw new Error('Service status update conflict');
   console.log('安全遊戲已啟用。');
+}
+function verifyUsageLibraryRuntime(runId,count){
+  // Editor-only. The coordinator supplies a shared synthetic run ID and delta;
+  // running this without that input must do nothing, never invent a player ID.
+  if(typeof runId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(runId)||!Number.isInteger(count)||count<1||count>10000)throw new Error('Coordinated diagnostic run ID and count are required');
+  if(typeof ArcadeUsage==='undefined')throw new Error('Pinned ArcadeUsage library is not configured');
+  const usage=ArcadeUsage.recordDiagnosticUsage({gameId:'golden-poker-5pk',runId,events:[{at:Date.now(),count}]});
+  if(usage?.schemaVersion!==1||usage.status!=='ok')throw new Error('Usage diagnostic unavailable; do not retry automatically');
+  const result={verified:true,urlFetchCalls:0,syntheticOnly:true,playerDataModified:false,usage};
+  console.log(JSON.stringify(result));return result;
 }
 function verifyQuotaPureRuntime(){
   // Editor-only, synthetic values. No URL Fetch, Properties, Cache or DB access.

@@ -6,9 +6,11 @@ import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} fro
 import {ArcadeSound} from './sound.js?v=2.5.2';
 import {cardMarkup} from './cards.js?v=2.5.2';
 import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.5.2';
+import {createUsageNotice} from './arcade-usage.js';
 
 const $=id=>document.getElementById(id);const renderedHTML=new Map();const html=(id,value)=>{if(renderedHTML.get(id)!==value){$(id).innerHTML=value;renderedHTML.set(id,value);}};const number=n=>n.toLocaleString('en-US');
 const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null,draftBet=null;
+const usageNotice=createUsageNotice({container:$('usageNotice'),gameId:'golden-poker-5pk',getAccountKey:()=>user?.providerData?.find(p=>p.providerId==='google.com')?.uid||null});
 let authPending=false,reconnectPlayer=null,bootError=false;
 let rankAPI=null,rankDB=null,stopRanking=null,rankingPresence=null,playerPresence=null,rankingGeneration=0;
 const leaderboard=setupLeaderboard({document,onVisibility:()=>syncRanking()});
@@ -172,9 +174,10 @@ async function boot(){
   reconnectPlayer=async nextUser=>{
     const token=++animationId;void playerPresence?.close();playerPresence=null;collectionController?.abort();collectionController=null;collectionPreview=null;service?.dispose?.();unsubscribe?.();unsubscribe=null;user=nextUser;service=null;state=freshState();draftBet=null;busy=false;masked.clear();pendingState=null;notification=null;leaderboard.session(user?{uid:user.uid,developer:isDeveloper(user)}:null);syncRanking();render();
     authControls.onUser(user);
+    void usageNotice.refresh();
     if(!user){$('accountName').textContent='登入，接續你的遊戲';return;}
     playerPresence=createPresence(databaseAPI,db,user.uid);
-    const currentService=new ScriptGameService(databaseAPI,db,user);
+    const currentService=new ScriptGameService(databaseAPI,db,user,{onUsage:usage=>{if(service===currentService&&user?.uid===nextUser.uid)return usageNotice.observe(usage);}});
     service=currentService;render();
     try{
       const saved=await currentService.load();if(token!==animationId){currentService.dispose();return;}state=saved;service=currentService;notification=null;render();
