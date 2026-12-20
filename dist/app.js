@@ -1,12 +1,12 @@
-import {createArcadeAuth} from './arcade-auth.js?v=2.5.3';
-import {setupAuthControls} from './auth-controls.js?v=2.5.3';
-import {isDeveloper,createPresence,watchPresence} from './presence.js?v=2.5.3';
-import {setupLeaderboard} from './leaderboard.js?v=2.5.3';
-import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.5.3';
-import {ArcadeSound} from './sound.js?v=2.5.3';
-import {cardMarkup} from './cards.js?v=2.5.3';
-import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.5.3';
-import {createUsageNotice} from './arcade-usage.js?v=2.5.3';
+import {createArcadeAuth} from './arcade-auth.js?v=2.5.4';
+import {setupAuthControls} from './auth-controls.js?v=2.5.4';
+import {isDeveloper,createPresence,watchPresence} from './presence.js?v=2.5.4';
+import {setupLeaderboard} from './leaderboard.js?v=2.5.4';
+import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.5.4';
+import {ArcadeSound} from './sound.js?v=2.5.4';
+import {cardMarkup} from './cards.js?v=2.5.4';
+import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.5.4';
+import {createUsageNotice} from './arcade-usage.js?v=2.5.4';
 
 const $=id=>document.getElementById(id);const renderedHTML=new Map();const html=(id,value)=>{if(renderedHTML.get(id)!==value){$(id).innerHTML=value;renderedHTML.set(id,value);}};const number=n=>n.toLocaleString('en-US');
 const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null,draftBet=null;
@@ -22,7 +22,7 @@ function syncRanking(){
     if(token!==rankingGeneration)return;const entries=snapshot.val();leaderboard.update(entries);rankingPresence?.update(entries);
   },()=>{if(token===rankingGeneration)leaderboard.update(null,'排行榜暫時無法讀取，請關閉後重試。');});
 }
-const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let collectionPreview=null,collectionController=null;
 let preferences={};try{preferences=JSON.parse(localStorage.getItem('5pk-preferences')||'{}');}catch{}
 sound.enabled=preferences.sound!==false;sound.musicEnabled=preferences.music??sound.enabled;sound.volume=typeof preferences.volume==='number'?Math.max(0,Math.min(1,preferences.volume)):.32;
@@ -67,7 +67,7 @@ function renderMeters(){
 function render(){
   const live=Boolean(!authPending&&user&&service?.readyForPlay&&service.enabled!==false&&!service.pending&&connected&&!busy);const hold=live&&state.phase==='holding';
   renderMeters();$('bet').textContent=number(selectedBet());
-  $('screen').classList.toggle('is-collecting',Boolean(collectionPreview?.win));
+  $('screen').classList.toggle('is-collecting',Boolean(collectionPreview));
   for(const [key,rows]of [['payoutLeft',PAYTABLE.slice(0,5)],['payoutRight',PAYTABLE.slice(5)]]){html(key,rows.map(p=>`<div class="payout-row ${!busy&&state.result?.id===p.id?'active':''}"><span>${p.name}</span><strong>${number(p.multiplier)}<small>×</small></strong></div>`).join(''));}
   const [title,subtitle]=message();$('message').textContent=title;$('submessage').textContent=subtitle;
   const display=state.hand.length?state.hand:[8,9,10,11,12];
@@ -93,7 +93,7 @@ function render(){
 }
 function notify(title,subtitle=''){notification=[title,subtitle];render();}
 function errorMessage(error){const code=error?.code||'';if(code.includes('popup-closed'))return '登入視窗已關閉，請再按 Google 登入。';if(code.includes('popup-blocked'))return '請允許瀏覽器開啟登入視窗。';if(code.includes('unauthorized-domain'))return '登入網域尚未授權，請聯絡開發者。';if(code.includes('network'))return '網路連線異常，請稍後重試。';if(code.includes('permission'))return '無法存取遊戲資料，請重新登入。';return error?.message||'操作未完成，請稍後重試。';}
-const wait=ms=>new Promise(resolve=>setTimeout(resolve,reduced?0:ms));
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,reduced.matches?0:ms));
 async function execute(action,payload={}){
   if(authPending||busy||!service||!connected)return;
   if(service.pending){action=service.pending.action;payload=service.pending.payload;}
@@ -110,12 +110,13 @@ async function execute(action,payload={}){
     const confirm=()=>service.execute(action,payload,old.revision);
     const next=collecting?await withCollectionFeedback({confirm,controller,
       animate:signal=>{
-        if(document.hidden||reduced||signal.aborted){if(token===animationId){collectionPreview={...collectionPreview,win:0,credits:old.credits+old.win};render();}return;}
-        let lastSound=-Infinity;
+        if(document.hidden||reduced.matches||signal.aborted){if(token===animationId){collectionPreview={...collectionPreview,win:0,credits:old.credits+old.win};render();}return;}
+        // 7PK sounds the initial reading, then the first update over 60 ms later.
+        let lastSound=0;
         return animateCollection({amount:old.win,credits:old.credits,signal,onStep:values=>{
           if(token!==animationId)return;
-          const previous=collectionPreview.win;collectionPreview={...collectionPreview,...values};renderMeters();
-          const now=performance.now();if(values.win<previous&&now-lastSound>=45){sound.play('count');lastSound=now;}
+          collectionPreview={...collectionPreview,...values};renderMeters();
+          if(performance.now()-lastSound>60){sound.play('count');lastSound=performance.now();}
           if(values.win===0)render();
         }});
       },onWaiting:()=>{if(token===animationId)render();}
@@ -163,7 +164,7 @@ async function boot(){
     import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js'),
     import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js'),
     import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js'),
-    import('./secure-service.js?v=2.5.3')
+    import('./secure-service.js?v=2.5.4')
   ]);
   const arcade=await createArcadeAuth({appSdk,authSdk:authAPI,gameId:'golden-poker-5pk',migrateLegacyDefault:true});
   const {app,auth}=arcade,db=databaseAPI.getDatabase(app);rankAPI=databaseAPI;rankDB=db;
