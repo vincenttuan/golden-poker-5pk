@@ -1,0 +1,5 @@
+.client-notice{display:flex;gap:5px 12px;align-items:center;justify-content:space-between;flex-wrap:wrap;color:#bfdbc9;font:600 13px/1.45 system-ui,sans-serif;margin:4px 0;padding:3px 0;border-top:1px solid #c3ab5f50}
+.client-notice[hidden]{display:none!important}
+.client-notice button{font:inherit;border-radius:6px;border:1px solid #b79a4f;background:#103e2d;color:#ffe399;padding:6px 11px;cursor:pointer;min-height:34px}
+.client-notice{padding:8px 12px;border:1px solid #e9c86e;background:#15372c;color:#ffe29d;border-radius:8px}
+.client-notice button:disabled{opacity:.6;cursor:default}

@@ -1,12 +1,13 @@
-import {createArcadeAuth} from './arcade-auth.js?v=2.5.4';
-import {setupAuthControls} from './auth-controls.js?v=2.5.4';
-import {isDeveloper,createPresence,watchPresence} from './presence.js?v=2.5.4';
-import {setupLeaderboard} from './leaderboard.js?v=2.5.4';
-import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.5.4';
-import {ArcadeSound} from './sound.js?v=2.5.4';
-import {cardMarkup} from './cards.js?v=2.5.4';
-import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.5.4';
-import {createUsageNotice} from './arcade-usage.js?v=2.5.4';
+import {mountUpdates} from './client-update.js?v=2.5.5';
+import {createArcadeAuth} from './arcade-auth.js?v=2.5.5';
+import {setupAuthControls} from './auth-controls.js?v=2.5.5';
+import {isDeveloper,createPresence,watchPresence} from './presence.js?v=2.5.5';
+import {setupLeaderboard} from './leaderboard.js?v=2.5.5';
+import {PAYTABLE,MAX_BET,nextBet,adjustBet,freshState,toggleHold,taiwanDate} from './engine.js?v=2.5.5';
+import {ArcadeSound} from './sound.js?v=2.5.5';
+import {cardMarkup} from './cards.js?v=2.5.5';
+import {animateCollection,collectionTiming,withCollectionFeedback} from './collection.js?v=2.5.5';
+import {createUsageNotice} from './arcade-usage.js?v=2.5.5';
 
 const $=id=>document.getElementById(id);const renderedHTML=new Map();const html=(id,value)=>{if(renderedHTML.get(id)!==value){$(id).innerHTML=value;renderedHTML.set(id,value);}};const number=n=>n.toLocaleString('en-US');
 const sound=new ArcadeSound();let state=freshState(),service=null,user=null,busy=false,connected=false,unsubscribe=null,masked=new Set(),notification=null,animationId=0,pendingState=null,draftBet=null;
@@ -164,7 +165,7 @@ async function boot(){
     import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js'),
     import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js'),
     import('https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js'),
-    import('./secure-service.js?v=2.5.4')
+    import('./secure-service.js?v=2.5.5')
   ]);
   const arcade=await createArcadeAuth({appSdk,authSdk:authAPI,gameId:'golden-poker-5pk',migrateLegacyDefault:true});
   const {app,auth}=arcade,db=databaseAPI.getDatabase(app);rankAPI=databaseAPI;rankDB=db;
@@ -196,4 +197,7 @@ async function boot(){
   window.addEventListener('online',()=>{if(user&&!busy&&(!service?.readyForPlay||!connected))void reconnectPlayer(user);});
 }
 const bootTimer=setTimeout(()=>{bootError=true;notify('連線較慢','可按「重新連線」；連線恢復後會自動繼續。');},10000);
+mountUpdates(document.querySelector('.topbar'),
+  ()=>!!service&&connected&&!busy&&!authPending&&!service.pending&&!pendingState&&!collectionPreview&&state.phase==='ready'&&state.win===0,
+  ()=>draftBet===null);
 boot().then(()=>{clearTimeout(bootTimer);bootError=false;render();}).catch(error=>{clearTimeout(bootTimer);bootError=true;$('accountName').textContent='連線未完成';notify('遊戲連線失敗',`${errorMessage(error)} 可按「重新連線」。`);});
